@@ -2,9 +2,15 @@
 name: build-mesa
 
 on:
-  push:
-    branches:
-      - main
+  # push:
+  #   branches:
+  #     - main
+  workflow_dispatch:
+  # Inputs the workflow accepts.
+    inputs:
+      tag_name:
+        description: 'the tag(version) of the mesa'
+        required: false
 
 jobs:
   build:
