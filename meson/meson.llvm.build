@@ -1,6 +1,6 @@
 project('llvm', ['cpp'], default_options : [
     'b_lto=true',
-]))
+])
 
 cpp = meson.get_compiler('cpp')
 
