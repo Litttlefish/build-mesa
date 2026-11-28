@@ -1,4 +1,6 @@
-project('llvm', ['cpp'])
+project('llvm', ['cpp'], default_options : [
+    'b_lto=true',
+]))
 
 cpp = meson.get_compiler('cpp')
 
@@ -41,6 +43,7 @@ llvm_deps = ['LLVMAggressiveInstCombine',
              'LLVMIRPrinter',
              'LLVMIRReader',
              'LLVMLinker',
+             'LLVMLTO',
              'LLVMMC',
              'LLVMMCA',
              'LLVMMCDisassembler',
