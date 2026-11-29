@@ -25,7 +25,7 @@ jobs:
       LLVM_RELEASE: ${{ steps.build.outputs.LLVM_RELEASE }}
 
     env:
-      VULKAN_SDK_VERSION: "1.4.321.1"
+      VULKAN_SDK_VERSION: "1.4.363.1"
 
     steps:
 
