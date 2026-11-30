@@ -293,6 +293,7 @@ python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 -
 rem *** zink ***
 
 git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-static-build.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-low-latency2.patch || exit /b 1
 
 rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
 meson.exe setup ^
