@@ -19,10 +19,10 @@ index e639b1e..70a85cf 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
-index 6ddccee..7015481 100644
+index 6ddccee..d9c099c 100644
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
-@@ -1183,6 +1183,30 @@ zink_draw_vbo(struct pipe_context *pctx,
+@@ -1183,6 +1183,29 @@ zink_draw_vbo(struct pipe_context *pctx,
                const struct pipe_draw_start_count_bias *draws,
                unsigned num_draws)
  {
@@ -37,12 +37,11 @@ index 6ddccee..7015481 100644
 +         simple_mtx_lock(&cswap->lock);
 +         if (cdt->swapchain == cswap && cswap->swapchain && cswap->frame_markers_pending) {
 +            cswap->frame_markers_pending = false;
-+            VkSetLatencyMarkerInfoNV marker = {
-+               .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
-+               .pNext = NULL,
-+               .presentID = cdt->frame_id,
-+               .marker = VK_LATENCY_MARKER_SIMULATION_END_NV,
-+            };
++            VkSetLatencyMarkerInfoNV marker = {};
++            marker.sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV;
++            marker.pNext = NULL;
++            marker.presentID = cdt->frame_id;
++            marker.marker = VK_LATENCY_MARKER_SIMULATION_END_NV;
 +            VKCTX(SetLatencyMarkerNV)(screen->dev, cswap->swapchain, &marker);
 +            marker.marker = VK_LATENCY_MARKER_RENDERSUBMIT_START_NV;
 +            VKCTX(SetLatencyMarkerNV)(screen->dev, cswap->swapchain, &marker);
