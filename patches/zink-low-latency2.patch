@@ -15,7 +15,7 @@ index e639b1e..6052878 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
-index 6ddccee..999dade 100644
+index 6ddccee..4fc5c22 100644
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
 @@ -1183,6 +1183,36 @@ zink_draw_vbo(struct pipe_context *pctx,
@@ -44,7 +44,7 @@ index 6ddccee..999dade 100644
 +               const VkSetLatencyMarkerInfoNV marker = {
 +                  .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
 +                  .presentID = cdt->frame_id,
-+                  .marker = VK_LATENCY_MARKER_RENDER_START_NV,
++                  .marker = VK_LATENCY_MARKER_RENDERSUBMIT_START_NV,
 +               };
 +               VKSCR(SetLatencyMarkerNV)(screen->dev, cdt->swapchain->swapchain, &marker);
 +            }
@@ -56,7 +56,7 @@ index 6ddccee..999dade 100644
  }
  
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..556fcec 100644
+index 64cafb7..905a3c2 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -358,6 +358,14 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
@@ -125,7 +125,7 @@ index 64cafb7..556fcec 100644
 +            const VkSetLatencyMarkerInfoNV marker = {
 +               .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
 +               .presentID = cdt->frame_id,
-+               .marker = VK_LATENCY_MARKER_RENDER_START_NV,
++               .marker = VK_LATENCY_MARKER_RENDERSUBMIT_START_NV,
 +            };
 +            VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
 +         }
@@ -140,7 +140,7 @@ index 64cafb7..556fcec 100644
 +         const VkSetLatencyMarkerInfoNV marker = {
 +            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
 +            .presentID = cdt->frame_id,
-+            .marker = VK_LATENCY_MARKER_RENDER_END_NV,
++            .marker = VK_LATENCY_MARKER_RENDERSUBMIT_END_NV,
 +         };
 +         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
 +      }
