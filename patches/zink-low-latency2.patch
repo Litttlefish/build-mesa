@@ -55,13 +55,14 @@ index e639b1e..6052878 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..02f6bab 100644
+index 64cafb7..719e172 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -378,6 +378,10 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -378,6 +378,11 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
         *result = error;
         return NULL;
     }
++
 +   if (!cdt->frame_id) {
 +      cdt->frame_id = 1;
 +   }
@@ -69,7 +70,57 @@ index 64cafb7..02f6bab 100644
     cswap->last_present = UINT32_MAX;
  
     *result = VK_SUCCESS;
-@@ -855,7 +859,24 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -814,6 +819,49 @@ zink_kopper_present(struct zink_screen *screen, struct zink_resource *res)
+    return res->obj->present;
+ }
+ 
++static void
++kopper_dump_latency_timings(struct zink_screen *screen, struct kopper_swapchain *cswap)
++{
++   static int enabled = -1;
++   static unsigned calls;
++   if (enabled < 0)
++      enabled = debug_get_bool_option("ZINK_NV_LATENCY_TIMINGS", false);
++   if (!enabled || !screen->info.have_NV_low_latency2)
++      return;
++   if (calls++ % 60)
++      return;
++
++   VkGetLatencyMarkerInfoNV info = {0};
++   info.sType = VK_STRUCTURE_TYPE_GET_LATENCY_MARKER_INFO_NV;
++   VkResult r = VKSCR(GetLatencyTimingsNV)(screen->dev, cswap->swapchain, &info);
++   mesa_loge("ZINK latency: query r=%d timingCount=%u", (int)r, info.timingCount);
++   if (r != VK_SUCCESS || !info.timingCount)
++      return;
++
++   VkLatencyTimingsFrameReportNV timings[8] = {0};
++   if (info.timingCount > ARRAY_SIZE(timings))
++      info.timingCount = ARRAY_SIZE(timings);
++   for (unsigned i = 0; i < info.timingCount; i++)
++      timings[i].sType = VK_STRUCTURE_TYPE_LATENCY_TIMINGS_FRAME_REPORT_NV;
++   info.pTimings = timings;
++
++   r = VKSCR(GetLatencyTimingsNV)(screen->dev, cswap->swapchain, &info);
++   mesa_loge("ZINK latency: data r=%d count=%u", (int)r, info.timingCount);
++   for (unsigned i = 0; i < info.timingCount; i++)
++      mesa_loge("ZINK lat[%u] id=%llu sim=%llu-%llu submit=%llu-%llu present=%llu-%llu driver=%llu-%llu gpu=%llu-%llu",
++                i, (unsigned long long)timings[i].presentID,
++                (unsigned long long)timings[i].simStartTimeUs,
++                (unsigned long long)timings[i].simEndTimeUs,
++                (unsigned long long)timings[i].renderSubmitStartTimeUs,
++                (unsigned long long)timings[i].renderSubmitEndTimeUs,
++                (unsigned long long)timings[i].presentStartTimeUs,
++                (unsigned long long)timings[i].presentEndTimeUs,
++                (unsigned long long)timings[i].driverStartTimeUs,
++                (unsigned long long)timings[i].driverEndTimeUs,
++                (unsigned long long)timings[i].gpuRenderStartTimeUs,
++                (unsigned long long)timings[i].gpuRenderEndTimeUs);
++}
++
+ static void
+ kopper_present(void *data, void *gdata, int thread_idx)
+ {
+@@ -855,7 +903,24 @@ kopper_present(void *data, void *gdata, int thread_idx)
        cpi->info.waitSemaphoreCount = 0;
     }
     simple_mtx_lock(&swapchain->lock);
@@ -86,11 +137,11 @@ index 64cafb7..02f6bab 100644
 +   }
     VkResult error2 = VKSCR(QueuePresentKHR)(screen->queue, &cpi->info);
 +   cpi->info.pNext = old_next;
-+   const bool presented = error2 == VK_SUCCESS || error2 == VK_SUBOPTIMAL_KHR;
-+   if (lowlatency && presented) {
++   if (lowlatency && error2 == VK_SUCCESS || error2 == VK_SUBOPTIMAL_KHR) {
 +      cdt->frame_id = present_id + 1;
 +      p_atomic_set(&screen->latency_present_id, cdt->frame_id);
 +   }
++   kopper_dump_latency_timings(screen, swapchain);
     /* under the lock, so an acquire that returns the image finds it */
     if (cpi->info.waitSemaphoreCount)
        swapchain->images[cpi->image].present = cpi->sem;
