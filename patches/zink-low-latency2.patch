@@ -15,10 +15,10 @@ index e639b1e..6052878 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
-index 6ddccee..04695aa 100644
+index 6ddccee..5e58635 100644
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
-@@ -1183,6 +1183,28 @@ zink_draw_vbo(struct pipe_context *pctx,
+@@ -1183,6 +1183,27 @@ zink_draw_vbo(struct pipe_context *pctx,
                const struct pipe_draw_start_count_bias *draws,
                unsigned num_draws)
  {
@@ -39,7 +39,6 @@ index 6ddccee..04695aa 100644
 +            VKSCR(SetLatencyMarkerNV)(screen->dev, cdt->swapchain->swapchain, &marker);
 +            marker.marker = VK_LATENCY_MARKER_RENDERSUBMIT_START_NV;
 +            VKSCR(SetLatencyMarkerNV)(screen->dev, cdt->swapchain->swapchain, &marker);
-+            }
 +         }
 +         simple_mtx_unlock(&cdt->swapchain->lock);
 +      }
