@@ -54,7 +54,7 @@ index 6ddccee..7015481 100644
  }
  
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..522b93d 100644
+index 64cafb7..50a2e9a 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -358,6 +358,16 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
@@ -74,7 +74,7 @@ index 64cafb7..522b93d 100644
  
     error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                  &cswap->swapchain);
-@@ -372,12 +382,26 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -372,13 +382,28 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
        error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                     &cswap->swapchain);
     }
@@ -99,9 +99,11 @@ index 64cafb7..522b93d 100644
 +      }
 +   }
     cswap->last_present = UINT32_MAX;
++   cswap->frame_markers_pending = lowlatency_supported
  
     *result = VK_SUCCESS;
-@@ -855,7 +879,61 @@ kopper_present(void *data, void *gdata, int thread_idx)
+    return cswap;
+@@ -855,7 +880,61 @@ kopper_present(void *data, void *gdata, int thread_idx)
        cpi->info.waitSemaphoreCount = 0;
     }
     simple_mtx_lock(&swapchain->lock);
@@ -164,15 +166,24 @@ index 64cafb7..522b93d 100644
     if (cpi->info.waitSemaphoreCount)
        swapchain->images[cpi->image].present = cpi->sem;
 diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
-index 95fbcf9..2616fc2 100644
+index 95fbcf9..0823547 100644
 --- a/src/gallium/drivers/zink/zink_kopper.h
 +++ b/src/gallium/drivers/zink/zink_kopper.h
-@@ -106,6 +106,8 @@ struct kopper_displaytarget
+@@ -71,6 +71,8 @@ struct kopper_swapchain {
+    struct util_queue_fence present_fence;
+    struct zink_batch_usage *batch_uses;
+    struct kopper_swapchain_image *images;
++
++   bool frame_markers_pending;
+ };
+ 
+ enum kopper_type {
+@@ -106,6 +108,8 @@ struct kopper_displaytarget
     unsigned readback_counter;
  
     bool age_locked; //disables buffer age during readback
++   
 +   uint64_t frame_id;
-+   bool frame_markers_pending;
  };
  
  struct zink_kopper_present_info {
