@@ -1,3 +1,43 @@
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index ad1093a..70153e8 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -817,6 +817,22 @@ submit_queue(void *data, void *gdata, int thread_index)
+    }
+ 
+    simple_mtx_lock(screen->queue_lock);
++
++   const uint64_t latency_id = p_atomic_read(&screen->latency_present_id);
++   const bool attach_latency =
++      latency_id != 0 &&
++      screen->info.have_NV_low_latency2 &&
++      screen->info.have_KHR_present_id;
++   VkLatencySubmissionPresentIdNV latency_ids[ZINK_SUBMIT_MAX] = {0};
++   if (attach_latency) {
++      for (int i = 0; i < num_si; i++) {
++         latency_ids[i].sType     = VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV;
++         latency_ids[i].pNext     = submit[i].pNext;
++         latency_ids[i].presentID = latency_id;
++         submit[i].pNext          = &latency_ids[i];
++      }
++   }
++
+    VRAM_ALLOC_LOOP(result,
+       VKSCR(QueueSubmit)(screen->queue, num_si, submit, VK_NULL_HANDLE),
+       if (result != VK_SUCCESS) {
+@@ -824,6 +840,12 @@ submit_queue(void *data, void *gdata, int thread_index)
+          bs->is_device_lost = true;
+       }
+    );
++
++   if (attach_latency) {
++      for (int i = 0; i < num_si; i++)
++         submit[i].pNext = latency_ids[i].pNext;
++   }
++
+    simple_mtx_unlock(screen->queue_lock);
+ 
+    unsigned i = 0;
 diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
 index e639b1e..6052878 100644
 --- a/src/gallium/drivers/zink/zink_device_info.py
@@ -14,3 +54,69 @@ index e639b1e..6052878 100644
      Extension("VK_EXT_rasterization_order_attachment_access",
                alias="rast_order_access",
                features=True,
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 64cafb7..02f6bab 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -378,6 +378,10 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+        *result = error;
+        return NULL;
+    }
++   if (!cdt->frame_id) {
++      cdt->frame_id = 1;
++   }
++   p_atomic_set(&screen->latency_present_id, cdt->frame_id);
+    cswap->last_present = UINT32_MAX;
+ 
+    *result = VK_SUCCESS;
+@@ -855,7 +859,24 @@ kopper_present(void *data, void *gdata, int thread_idx)
+       cpi->info.waitSemaphoreCount = 0;
+    }
+    simple_mtx_lock(&swapchain->lock);
++   const void *old_next = cpi->info.pNext;
++   const bool lowlatency = screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id;
++   const uint64_t present_id = cdt->frame_id;
++   VkPresentIdKHR pid = {0};
++   if (lowlatency) {
++      pid.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
++      pid.swapchainCount = 1;
++      pid.pNext = old_next;
++      pid.pPresentIds = &present_id;
++      cpi->info.pNext = &pid;
++   }
+    VkResult error2 = VKSCR(QueuePresentKHR)(screen->queue, &cpi->info);
++   cpi->info.pNext = old_next;
++   const bool presented = error2 == VK_SUCCESS || error2 == VK_SUBOPTIMAL_KHR;
++   if (lowlatency && presented) {
++      cdt->frame_id = present_id + 1;
++      p_atomic_set(&screen->latency_present_id, cdt->frame_id);
++   }
+    /* under the lock, so an acquire that returns the image finds it */
+    if (cpi->info.waitSemaphoreCount)
+       swapchain->images[cpi->image].present = cpi->sem;
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index 95fbcf9..dc5b05e 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -106,6 +106,8 @@ struct kopper_displaytarget
+    unsigned readback_counter;
+ 
+    bool age_locked; //disables buffer age during readback
++
++   uint64_t frame_id;
+ };
+ 
+ struct zink_kopper_present_info {
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index a6cddae..91dbf8a 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1634,6 +1634,8 @@ struct zink_screen {
+       /* intel driver is somehow broken for srgb-compatible dmabufs...but only in mesa CI */
+       bool srgb_dmabufs;
+    } driver_workarounds;
++
++   uint64_t latency_present_id;
+ };
+ 
+ static inline struct zink_screen *
