@@ -264,31 +264,31 @@ meson.exe setup ^
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.4 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_lvp.dll --use-backslash --out mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json || exit /b 1
 
-rem *** d3d12, dzn ***
+@REM  rem *** d3d12, dzn ***
 
-rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
-meson.exe setup ^
-  mesa-build-%MESA_ARCH% ^
-  mesa-%MESA_VERSION% ^
-  --prefix="%CD%\mesa-d3d12-%MESA_ARCH%" ^
-  --default-library=static ^
-  -Dbuildtype=release ^
-  -Db_ndebug=true ^
-  -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319" ^
-  -Dllvm=disabled ^
-  -Dplatforms=windows ^
-  -Dvideo-codecs=all ^
-  -Dmediafoundation-codecs=all ^
-  -Dgallium-mediafoundation=enabled ^
-  -Dgallium-drivers=d3d12 ^
-  -Dvulkan-drivers=microsoft-experimental ^
-  -Degl=enabled ^
-  -Dgles1=enabled ^
-  -Dgles2=enabled ^
-  %MESON_CROSS% || exit /b 1
-ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
-python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_dzn.dll --use-backslash --out mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json || exit /b 1
+@REM  rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
+@REM  meson.exe setup ^
+@REM    mesa-build-%MESA_ARCH% ^
+@REM    mesa-%MESA_VERSION% ^
+@REM    --prefix="%CD%\mesa-d3d12-%MESA_ARCH%" ^
+@REM    --default-library=static ^
+@REM    -Dbuildtype=release ^
+@REM    -Db_ndebug=true ^
+@REM    -Db_vscrt=md ^
+@REM    -Dc_args="-wd4189 -wd4319" ^
+@REM    -Dllvm=disabled ^
+@REM    -Dplatforms=windows ^
+@REM    -Dvideo-codecs=all ^
+@REM    -Dmediafoundation-codecs=all ^
+@REM    -Dgallium-mediafoundation=enabled ^
+@REM    -Dgallium-drivers=d3d12 ^
+@REM    -Dvulkan-drivers=microsoft-experimental ^
+@REM    -Degl=enabled ^
+@REM    -Dgles1=enabled ^
+@REM    -Dgles2=enabled ^
+@REM    %MESON_CROSS% || exit /b 1
+@REM  ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
+@REM  python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_dzn.dll --use-backslash --out mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json || exit /b 1
 
 rem *** zink ***
 
