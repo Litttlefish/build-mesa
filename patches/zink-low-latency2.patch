@@ -15,7 +15,7 @@ index e639b1e..6052878 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
-index 6ddccee..a54f74a 100644
+index 6ddccee..9cf003d 100644
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
 @@ -1183,6 +1183,27 @@ zink_draw_vbo(struct pipe_context *pctx,
@@ -26,7 +26,7 @@ index 6ddccee..a54f74a 100644
 +   struct zink_screen *screen = zink_screen(ctx->base.screen);
 +   if (screen->info.have_NV_low_latency2 &&
 +       screen->info.have_KHR_present_id && ctx->fb_state.nr_cbufs > 0 && ctx->fb_state.cbufs[0].texture) {
-+      struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[0]->texture);
++      struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[0].texture);
 +      struct kopper_displaytarget *cdt = res && res->obj ? res->obj->dt : NULL;
 +      if (cdt && cdt->swapchain) {
 +         simple_mtx_lock(&cdt->swapchain->lock);
