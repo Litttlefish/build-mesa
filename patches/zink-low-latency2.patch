@@ -5,28 +5,26 @@ diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/z
     default:
        UNREACHABLE("unknown display platform");
     }
++   VkSwapchainLatencyCreateInfoNV latency = {0};
++   const void *old_next = cswap->scci.pNext;
 +   if (screen->info.have_NV_low_latency2) {
-+      VkSwapchainLatencyCreateInfoNV *latency =
-+         calloc(1, sizeof(VkSwapchainLatencyCreateInfoNV));
-+      latency->sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV;
-+      latency->pNext = cswap->scci.pNext;
-+      latency->latencyModeEnable = VK_TRUE;
-+      cswap->scci.pNext = latency;
++      latency.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV;
++      latency.pNext = old_next;
++      latency.latencyModeEnable = VK_TRUE;
++      cswap->scci.pNext = &latency;
 +   }
  
     error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                  &cswap->swapchain);
-@@ -372,6 +380,10 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -372,6 +380,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
        error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                     &cswap->swapchain);
     }
-+   if (screen->info.have_NV_low_latency2 && cswap->scci.pNext) {
-+      free(cswap->scci.pNext);
-+      cswap->scci.pNext = NULL;
-+   }
++   cswap->scci.pNext = old_next;
     if (error != VK_SUCCESS) {
         mesa_loge("CreateSwapchainKHR failed with %s\n", vk_Result_to_str(error));
         free(cswap);
+
 
 diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
 --- a/src/gallium/drivers/zink/zink_device_info.py
