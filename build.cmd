@@ -240,6 +240,31 @@ git.exe apply --directory=mesa-%MESA_VERSION% patches/dxil-hash.patch           
 mkdir mesa-%MESA_VERSION%\subprojects\llvm                                   1>nul || exit /b 1
 copy meson\meson.llvm.build mesa-%MESA_VERSION%\subprojects\llvm\meson.build 1>nul || exit /b 1
 
+rem *** zink ***
+
+git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-static-build.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-low-latency2.patch || exit /b 1
+
+rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
+meson.exe setup ^
+  mesa-build-%MESA_ARCH% ^
+  mesa-%MESA_VERSION% ^
+  --prefix="%CD%\mesa-zink-%MESA_ARCH%" ^
+  --default-library=static ^
+  -Dbuildtype=release ^
+  -Db_ndebug=true ^
+  -Db_vscrt=md ^
+  -Dc_args="-wd4189 -wd4319" ^
+  -Dllvm=disabled ^
+  -Dplatforms=windows ^
+  -Dvideo-codecs= ^
+  -Dgallium-drivers=zink ^
+  -Degl=enabled ^
+  -Dgles1=enabled ^
+  -Dgles2=enabled ^
+  %MESON_CROSS% || exit /b 1
+ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
+
 rem *** llvmpipe, lavapipe ***
 
 rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
@@ -289,31 +314,6 @@ meson.exe setup ^
   %MESON_CROSS% || exit /b 1
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_dzn.dll --use-backslash --out mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json || exit /b 1
-
-rem *** zink ***
-
-git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-static-build.patch || exit /b 1
-git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-low-latency2.patch || exit /b 1
-
-rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
-meson.exe setup ^
-  mesa-build-%MESA_ARCH% ^
-  mesa-%MESA_VERSION% ^
-  --prefix="%CD%\mesa-zink-%MESA_ARCH%" ^
-  --default-library=static ^
-  -Dbuildtype=release ^
-  -Db_ndebug=true ^
-  -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319" ^
-  -Dllvm=disabled ^
-  -Dplatforms=windows ^
-  -Dvideo-codecs= ^
-  -Dgallium-drivers=zink ^
-  -Degl=enabled ^
-  -Dgles1=enabled ^
-  -Dgles2=enabled ^
-  %MESON_CROSS% || exit /b 1
-ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 
 rem *** done ***
 
