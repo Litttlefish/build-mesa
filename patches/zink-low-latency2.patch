@@ -1,13 +1,71 @@
+diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
+index e639b1e..6052878 100644
+--- a/src/gallium/drivers/zink/zink_device_info.py
++++ b/src/gallium/drivers/zink/zink_device_info.py
+@@ -296,6 +296,11 @@ EXTENSIONS = [
+               features=True,
+               conditions=["$feats.scalarBlockLayout"]),
+     Extension("VK_KHR_swapchain"),
++    Extension("VK_KHR_present_id",
++              alias="present_id",
++              features=True,
++              conditions=["$feats.presentId"]),
++    Extension("VK_NV_low_latency2"),
+     Extension("VK_EXT_rasterization_order_attachment_access",
+               alias="rast_order_access",
+               features=True,
+diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
+index 6ddccee..999dade 100644
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -1183,6 +1183,36 @@ zink_draw_vbo(struct pipe_context *pctx,
+               const struct pipe_draw_start_count_bias *draws,
+               unsigned num_draws)
+ {
++   struct zink_context *ctx = zink_context(pctx);
++   struct zink_screen *screen = ctx->screen;
++   if (screen->info.have_NV_low_latency2 &&
++       screen->info.have_KHR_present_id && ctx->fb_state.cbufs[0]) {
++      struct zink_resource *res = zink_resource(ctx->fb_state.cbufs[0]->texture);
++      struct kopper_displaytarget *cdt = res && res->obj ? res->obj->dt : NULL;
++      if (cdt && cdt->swapchain) {
++         simple_mtx_lock(&cdt->swapchain->lock);
++         if (cdt->last_marker_id != cdt->frame_id) {
++            cdt->last_marker_id = cdt->frame_id;
++            {
++               const VkSetLatencyMarkerInfoNV marker = {
++                  .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++                  .presentID = cdt->frame_id,
++                  .marker = VK_LATENCY_MARKER_SIMULATION_END_NV,
++               };
++               VKSCR(SetLatencyMarkerNV)(screen->dev, cdt->swapchain->swapchain, &marker);
++            }
++            {
++               const VkSetLatencyMarkerInfoNV marker = {
++                  .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++                  .presentID = cdt->frame_id,
++                  .marker = VK_LATENCY_MARKER_RENDER_START_NV,
++               };
++               VKSCR(SetLatencyMarkerNV)(screen->dev, cdt->swapchain->swapchain, &marker);
++            }
++         }
++         simple_mtx_unlock(&cdt->swapchain->lock);
++      }
++   }
+    zink_draw<HAS_MULTIDRAW, DYNAMIC_STATE, BATCH_CHANGED, false>(pctx, info, drawid_offset, indirect, draws, num_draws, NULL, 0);
+ }
+ 
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 64cafb7..556fcec 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -358,6 +358,14 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
     default:
        UNREACHABLE("unknown display platform");
     }
-+   VkSwapchainLatencyCreateInfoNV latency = {0};
 +   const void *old_next = cswap->scci.pNext;
-+   if (screen->info.have_NV_low_latency2) {
++   if (screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id) {
++      VkSwapchainLatencyCreateInfoNV latency = {0};
 +      latency.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV;
 +      latency.pNext = old_next;
 +      latency.latencyModeEnable = VK_TRUE;
@@ -16,7 +74,7 @@ diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/z
  
     error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                  &cswap->swapchain);
-@@ -372,6 +380,7 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -372,12 +380,29 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
        error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                     &cswap->swapchain);
     }
@@ -24,16 +82,111 @@ diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/z
     if (error != VK_SUCCESS) {
         mesa_loge("CreateSwapchainKHR failed with %s\n", vk_Result_to_str(error));
         free(cswap);
-
-
-diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
---- a/src/gallium/drivers/zink/zink_device_info.py
-+++ b/src/gallium/drivers/zink/zink_device_info.py
-@@ -296,6 +296,7 @@ EXTENSIONS = [
-               features=True,
-               conditions=["$feats.scalarBlockLayout"]),
-     Extension("VK_KHR_swapchain"),
-+    Extension("VK_NV_low_latency2"),
-     Extension("VK_EXT_rasterization_order_attachment_access",
-               alias="rast_order_access",
-               features=True,
+        *result = error;
+        return NULL;
+    }
++   if (screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id) {
++      const VkLatencySleepModeInfoNV smi = {
++         .sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV,
++         .lowLatencyMode = VK_TRUE,
++         .lowLatencyBoost = VK_TRUE,
++         .minimumIntervalUs = 0,
++      };
++      VKSCR(SetLatencySleepModeNV)(screen->dev, cswap->swapchain, &smi);
++      cdt->last_marker_id = UINT64_MAX;
++      const VkSetLatencyMarkerInfoNV marker = {
++         .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++         .presentID = 0,
++         .marker = VK_LATENCY_MARKER_SIMULATION_START_NV,
++      };
++      VKSCR(SetLatencyMarkerNV)(screen->dev, cswap->swapchain, &marker);
++   }
+    cswap->last_present = UINT32_MAX;
+ 
+    *result = VK_SUCCESS;
+@@ -855,7 +880,72 @@ kopper_present(void *data, void *gdata, int thread_idx)
+       cpi->info.waitSemaphoreCount = 0;
+    }
+    simple_mtx_lock(&swapchain->lock);
++   const void *old_next = cpi->info.pNext;
++   if (screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id) {
++      VkPresentIdKHR pid = {0};
++      if (cdt->last_marker_id != cdt->frame_id) {
++         cdt->last_marker_id = cdt->frame_id;
++         {
++            const VkSetLatencyMarkerInfoNV marker = {
++               .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++               .presentID = cdt->frame_id,
++               .marker = VK_LATENCY_MARKER_SIMULATION_END_NV,
++            };
++            VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++         }
++         {
++            const VkSetLatencyMarkerInfoNV marker = {
++               .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++               .presentID = cdt->frame_id,
++               .marker = VK_LATENCY_MARKER_RENDER_START_NV,
++            };
++            VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++         }
++      }
++      pid.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
++      pid.swapchainCount = 1;
++      pid.pNext = old_next;
++      pid.pPresentIds = &cdt->frame_id;
++      cpi->info.pNext = &pid;
++
++      {
++         const VkSetLatencyMarkerInfoNV marker = {
++            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++            .presentID = cdt->frame_id,
++            .marker = VK_LATENCY_MARKER_RENDER_END_NV,
++         };
++         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++      }
++      {
++         const VkSetLatencyMarkerInfoNV marker = {
++            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++            .presentID = cdt->frame_id,
++            .marker = VK_LATENCY_MARKER_PRESENT_START_NV,
++         };
++         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++      }
++   }
+    VkResult error2 = VKSCR(QueuePresentKHR)(screen->queue, &cpi->info);
++   cpi->info.pNext = old_next;
++   if (screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id) {
++      {
++         const VkSetLatencyMarkerInfoNV marker = {
++            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++            .presentID = cdt->frame_id,
++            .marker = VK_LATENCY_MARKER_PRESENT_END_NV,
++         };
++         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++      }
++      cdt->frame_id++;
++      {
++         const VkSetLatencyMarkerInfoNV marker = {
++            .sType = VK_STRUCTURE_TYPE_SET_LATENCY_MARKER_INFO_NV,
++            .presentID = cdt->frame_id,
++            .marker = VK_LATENCY_MARKER_SIMULATION_START_NV,
++         };
++         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
++      }
++   }
+    /* under the lock, so an acquire that returns the image finds it */
+    if (cpi->info.waitSemaphoreCount)
+       swapchain->images[cpi->image].present = cpi->sem;
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index 95fbcf9..2a98cce 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -106,6 +106,8 @@ struct kopper_displaytarget
+    unsigned readback_counter;
+ 
+    bool age_locked; //disables buffer age during readback
++   uint64_t frame_id;
++   uint64_t last_marker_id;
+ };
+ 
+ struct zink_kopper_present_info {
