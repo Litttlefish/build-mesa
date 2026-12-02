@@ -89,7 +89,7 @@ index 6ddccee..d9c099c 100644
  }
  
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..330bee6 100644
+index 64cafb7..fb1eb4d 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -358,6 +358,16 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
@@ -182,7 +182,7 @@ index 64cafb7..330bee6 100644
  static void
  kopper_present(void *data, void *gdata, int thread_idx)
  {
-@@ -855,7 +924,68 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -855,7 +924,69 @@ kopper_present(void *data, void *gdata, int thread_idx)
        cpi->info.waitSemaphoreCount = 0;
     }
     simple_mtx_lock(&swapchain->lock);
@@ -216,12 +216,13 @@ index 64cafb7..330bee6 100644
 +         VKSCR(SetLatencyMarkerNV)(screen->dev, swapchain->swapchain, &marker);
 +      }
 +   }
-+   if (calls++ % 60 == 0)
-+   mesa_loge("ZINK LL2: present_id=%llu cdt_frame=%llu lat_id=%llu pending=%d err=%s",
-+      (unsigned long long)present_id, (unsigned long long)cdt->frame_id,
-+      (unsigned long long)p_atomic_read(&screen->latency_present_id),
-+      swapchain->frame_markers_pending, vk_Result_to_str(error2));
     VkResult error2 = VKSCR(QueuePresentKHR)(screen->queue, &cpi->info);
++   static unsigned calls;
++   if (calls++ % 60 == 0)
++      mesa_loge("ZINK LL2: present_id=%llu cdt_frame=%llu lat_id=%llu pending=%d err=%s",
++         (unsigned long long)present_id, (unsigned long long)cdt->frame_id,
++         (unsigned long long)p_atomic_read(&screen->latency_present_id),
++         swapchain->frame_markers_pending, vk_Result_to_str(error2));
 +   cpi->info.pNext = old_next;
 +   const bool presented = error2 == VK_SUCCESS || error2 == VK_SUBOPTIMAL_KHR;
 +   if (lowlatency && presented) {
