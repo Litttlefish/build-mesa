@@ -293,7 +293,7 @@ copy meson\meson.llvm.build mesa-%MESA_VERSION%\subprojects\llvm\meson.build 1>n
 rem *** zink ***
 
 git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-static-build.patch || exit /b 1
-git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-low-latency2.patch || exit /b 1
+@REM  git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-low-latency2.patch || exit /b 1
 
 rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
 meson.exe setup ^
