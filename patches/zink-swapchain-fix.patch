@@ -1,0 +1,80 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 64cafb7..e59eca3 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -60,6 +60,35 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+ #endif
+ }
+ 
++bool
++zink_kopper_is_dummy_win32_window(const struct kopper_loader_info *info)
++{
++#ifdef VK_USE_PLATFORM_WIN32_KHR
++   const VkWin32SurfaceCreateInfoKHR *win32 =
++      (const VkWin32SurfaceCreateInfoKHR *)&info->bos;
++
++   if (!win32->hwnd || !IsWindow (win32->hwnd))
++      return false;
++
++   wchar_t cls[64] = {0};
++   if (RealGetWindowClassW (win32->hwnd, cls, 63) <= 0)
++      return false;
++
++   if (!_wcsicmp (cls, L"GLFW3 Helper"))
++      return true;
++
++   if (!wcsncmp (cls, L"GLFW", 4)) {
++      wchar_t title[64] = {0};
++      InternalGetWindowText (win32->hwnd, title, 63);
++      if (!_wcsicmp (title, L"GLFW message window"))
++         return true;
++   }
++   #else
++   (void) info;
++#endif
++   return false;
++}
++
+ static void
+ init_dt_type(struct kopper_displaytarget *cdt)
+ {
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index 95fbcf9..80a9861 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -197,6 +197,8 @@ void
+ zink_kopper_prune_batch_usage(struct kopper_displaytarget *cdt, const struct zink_batch_usage *u);
+ void
+ zink_kopper_set_readback_needs_update(struct zink_resource *res);
++bool
++zink_kopper_is_dummy_win32_window(const struct kopper_loader_info *info);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 0de19b3..1de3525 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2057,7 +2057,21 @@ zink_resource_create_drawable(struct pipe_screen *pscreen,
+                               const struct pipe_resource *templ,
+                               const void *loader_private)
+ {
+-   return resource_create(pscreen, templ, NULL, 0, NULL, 0, loader_private, NULL);
++   struct pipe_resource templ = *templ_in;
++   const void *lp = loader_private;
++   if (lp) {
++      if (templ.bind & PIPE_BIND_DISPLAY_TARGET) {
++         if (zink_kopper_is_dummy_win32_window (lp)) {
++            templ.bind &= ~PIPE_BIND_DISPLAY_TARGET;
++            lp = NULL;
++         }
++      } else {
++         struct zink_resource *back = (void *)lp;
++         if (!back->obj->dt)
++            lp = NULL;
++      }
++   }
++   return resource_create (pscreen, &templ, NULL, 0, NULL, 0, lp, NULL);
+ }
+ 
+ static bool
