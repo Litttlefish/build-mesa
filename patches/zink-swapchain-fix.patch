@@ -52,7 +52,7 @@ index 95fbcf9..80a9861 100644
  #ifdef __cplusplus
  }
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index 0de19b3..1de3525 100644
+index 0de19b3..abcca4e 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -2057,7 +2057,21 @@ zink_resource_create_drawable(struct pipe_screen *pscreen,
@@ -60,21 +60,21 @@ index 0de19b3..1de3525 100644
                                const void *loader_private)
  {
 -   return resource_create(pscreen, templ, NULL, 0, NULL, 0, loader_private, NULL);
-+   struct pipe_resource templ = *templ_in;
++   struct pipe_resource local_templ  = *templ;
 +   const void *lp = loader_private;
 +   if (lp) {
-+      if (templ.bind & PIPE_BIND_DISPLAY_TARGET) {
++      if (local_templ.bind & PIPE_BIND_DISPLAY_TARGET) {
 +         if (zink_kopper_is_dummy_win32_window (lp)) {
-+            templ.bind &= ~PIPE_BIND_DISPLAY_TARGET;
++            local_templ.bind &= ~PIPE_BIND_DISPLAY_TARGET;
 +            lp = NULL;
 +         }
 +      } else {
 +         struct zink_resource *back = (void *)lp;
-+         if (!back->obj->dt)
++         if (!back->obj || !back->obj->dt)
 +            lp = NULL;
 +      }
 +   }
-+   return resource_create (pscreen, &templ, NULL, 0, NULL, 0, lp, NULL);
++   return resource_create (pscreen, &local_templ, NULL, 0, NULL, 0, lp, NULL);
  }
  
  static bool
