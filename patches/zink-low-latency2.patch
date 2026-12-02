@@ -89,7 +89,7 @@ index 6ddccee..d9c099c 100644
  }
  
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..e78db57 100644
+index 64cafb7..1205892 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -358,6 +358,16 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
@@ -109,11 +109,11 @@ index 64cafb7..e78db57 100644
  
     error = VKSCR(CreateSwapchainKHR)(screen->dev, &cswap->scci, NULL,
                                  &cswap->swapchain);
-@@ -378,6 +388,21 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -378,6 +388,25 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
         *result = error;
         return NULL;
     }
-+
++   cswap->scci.pNext = old_next;
 +   if (screen->info.have_NV_low_latency2 && screen->info.have_KHR_present_id) {
 +      const VkLatencySleepModeInfoNV smi = {
 +         .sType = VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV,
@@ -126,12 +126,16 @@ index 64cafb7..e78db57 100644
 +      if (!cdt->frame_id) {
 +         cdt->frame_id = 1;
 +      }
++      mesa_loge("ZINK LL2: NV=%d pid=%d create=%s sleepmode=%s dev=%s",
++          screen->info.have_NV_low_latency2, screen->info.have_KHR_present_id,
++          vk_Result_to_str(error), vk_Result_to_str(smr),
++          screen->info.props.deviceName);
 +   }
 +   p_atomic_set(&screen->latency_present_id, cdt->frame_id);
     cswap->last_present = UINT32_MAX;
  
     *result = VK_SUCCESS;
-@@ -814,6 +839,45 @@ zink_kopper_present(struct zink_screen *screen, struct zink_resource *res)
+@@ -814,6 +843,48 @@ zink_kopper_present(struct zink_screen *screen, struct zink_resource *res)
     return res->obj->present;
  }
  
@@ -142,7 +146,10 @@ index 64cafb7..e78db57 100644
 +
 +   if (calls++ % 60)
 +      return;
-+
++   mesa_loge("ZINK LL2: present_id=%llu cdt_frame=%llu lat_id=%llu pending=%d err=%s",
++      (unsigned long long)present_id, (unsigned long long)cdt->frame_id,
++      (unsigned long long)p_atomic_read(&screen->latency_present_id),
++      swapchain->frame_markers_pending, vk_Result_to_str(error2));
 +   VkGetLatencyMarkerInfoNV info = {0};
 +   info.sType = VK_STRUCTURE_TYPE_GET_LATENCY_MARKER_INFO_NV;
 +   VKSCR(GetLatencyTimingsNV)(screen->dev, cswap->swapchain, &info);
@@ -177,7 +184,7 @@ index 64cafb7..e78db57 100644
  static void
  kopper_present(void *data, void *gdata, int thread_idx)
  {
-@@ -855,7 +919,63 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -855,7 +926,63 @@ kopper_present(void *data, void *gdata, int thread_idx)
        cpi->info.waitSemaphoreCount = 0;
     }
     simple_mtx_lock(&swapchain->lock);
