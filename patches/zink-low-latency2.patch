@@ -55,7 +55,7 @@ index e639b1e..6052878 100644
                alias="rast_order_access",
                features=True,
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..003b489 100644
+index 64cafb7..11dc719 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
 @@ -378,6 +378,11 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
@@ -70,14 +70,10 @@ index 64cafb7..003b489 100644
     cswap->last_present = UINT32_MAX;
  
     *result = VK_SUCCESS;
-@@ -814,6 +819,59 @@ zink_kopper_present(struct zink_screen *screen, struct zink_resource *res)
+@@ -814,6 +819,46 @@ zink_kopper_present(struct zink_screen *screen, struct zink_resource *res)
     return res->obj->present;
  }
  
-+typedef VkResult (VKAPI_PTR *PFN_zink_GetLatencyTimingsNV)(VkDevice device,
-+                                                           VkSwapchainKHR swapchain,
-+                                                           VkGetLatencyMarkerInfoNV *pLatencyMarkerInfo);
-+
 +static void
 +kopper_dump_latency_timings(struct zink_screen *screen, struct kopper_swapchain *cswap)
 +{
@@ -87,20 +83,11 @@ index 64cafb7..003b489 100644
 +   if (calls++ % 60)
 +      return;
 +
-+   if (!pGetTimings) {
-+      pGetTimings = (PFN_zink_GetLatencyTimingsNV)
-+         screen->vk_GetDeviceProcAddr(screen->dev, "vkGetLatencyTimingsNV");
-+      if (!pGetTimings) {
-+         mesa_loge("ZINK: vkGetLatencyTimingsNV unavailable");
-+         return;
-+      }
-+   }
-+
 +   VkGetLatencyMarkerInfoNV info = {0};
 +   info.sType = VK_STRUCTURE_TYPE_GET_LATENCY_MARKER_INFO_NV;
-+   VkResult r = pGetTimings(screen->dev, cswap->swapchain, &info);
-+   mesa_loge("ZINK latency: query r=%d timingCount=%u", (int)r, info.timingCount);
-+   if (r != VK_SUCCESS || !info.timingCount)
++   VKSCR(GetLatencyTimingsNV)(screen->dev, cswap->swapchain, &info);
++   mesa_loge("ZINK latency: query timingCount=%u", info.timingCount);
++   if (!info.timingCount)
 +      return;
 +
 +   VkLatencyTimingsFrameReportNV timings[8] = {0};
@@ -110,8 +97,8 @@ index 64cafb7..003b489 100644
 +      timings[i].sType = VK_STRUCTURE_TYPE_LATENCY_TIMINGS_FRAME_REPORT_NV;
 +   info.pTimings = timings;
 +
-+   r = pGetTimings(screen->dev, cswap->swapchain, &info);
-+   mesa_loge("ZINK latency: data r=%d count=%u", (int)r, info.timingCount);
++   VKSCR(GetLatencyTimingsNV)(screen->dev, cswap->swapchain, &info);
++   mesa_loge("ZINK latency: data count=%u", info.timingCount);
 +   for (unsigned i = 0; i < info.timingCount; i++)
 +      mesa_loge("ZINK lat[%u] id=%llu sim=%llu-%llu submit=%llu-%llu present=%llu-%llu driver=%llu-%llu gpu=%llu-%llu",
 +                i, (unsigned long long)timings[i].presentID,
@@ -130,7 +117,7 @@ index 64cafb7..003b489 100644
  static void
  kopper_present(void *data, void *gdata, int thread_idx)
  {
-@@ -855,7 +913,24 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -855,7 +900,24 @@ kopper_present(void *data, void *gdata, int thread_idx)
        cpi->info.waitSemaphoreCount = 0;
     }
     simple_mtx_lock(&swapchain->lock);
