@@ -304,7 +304,7 @@ meson.exe setup ^
   -Dbuildtype=release ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319 /Gy /GL /LTCG" ^
+  -Dc_args="-wd4189 -wd4319 /Gy" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
