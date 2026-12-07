@@ -309,6 +309,7 @@ meson.exe setup ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
   -Dgallium-drivers=zink ^
+  -Dvulkan-drivers= ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
