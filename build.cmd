@@ -304,7 +304,7 @@ meson.exe setup ^
   -Dbuildtype=release ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319 /Gy" ^
+  -Dc_args="-wd4189 -wd4319 /Gy /GL" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
@@ -313,7 +313,7 @@ meson.exe setup ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
-  -Dc_link_args="/OPT:REF /OPT:ICF" ^
+  -Dc_link_args="/OPT:REF /OPT:ICF /LTCG" ^
   %MESON_CROSS% || exit /b 1
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 
