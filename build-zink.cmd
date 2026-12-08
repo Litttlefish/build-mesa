@@ -1,34 +1,19 @@
 @echo off
 setlocal enabledelayedexpansion
 
-rem =====================================================================
-rem  build-zink.cmd  -  zink-only variant build (clang-cl vs msvc A/B)
-rem
-rem  usage :  build-zink.cmd [x86^|x64^|arm64]
-rem
-rem  env   :  ZINK_TOOLCHAIN=clang-cl^|msvc   default clang-cl
-rem           ZINK_LTO=1                    thinLTO, clang-cl only
-rem           ZINK_CLEAN=1                  wipe source tree and build dir first
-rem           ZINK_DRY=1                    print resolved config, build nothing
-rem
-rem  put this file in the build-mesa repo root, next to build.cmd and patches\
-rem  output: mesa-zink-<toolchain>-<arch>\bin\*.dll and \lib\*.lib
-rem =====================================================================
-
-pushd "%~dp0" || exit /b 1
-
-rem no parentheses in this variable: it gets expanded inside if-blocks
-set PF86=%ProgramFiles(x86)%
-
 set MESA_VERSION=26.3.1
 set MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
 
-if not defined ZINK_TOOLCHAIN set ZINK_TOOLCHAIN=clang-cl
+set LLVM_VERSION=23.1.5
+set LLVM_SHA256=fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e
+set LLVM_RELEASE=https://discourse.llvm.org/t/llvm-23-1-5-released/92716
 
-rem tolerate a trailing space, as in "set ZINK_TOOLCHAIN=msvc " in a CI step
-call :trim ZINK_TOOLCHAIN
+>nul find "'%LLVM_VERSION%'" meson\meson.llvm.build || (
+  echo llvm version in meson.llvm.build does not match expected %LLVM_VERSION% value^^!
+  exit /b 1
+)
 
-rem *** host / target architecture ***
+rem *** architectures ***
 
 if "%PROCESSOR_ARCHITECTURE%" equ "x86" (
   set HOST_ARCH=x86
@@ -37,97 +22,127 @@ if "%PROCESSOR_ARCHITECTURE%" equ "x86" (
 ) else if "%PROCESSOR_ARCHITECTURE%" equ "ARM64" (
   set HOST_ARCH=arm64
 ) else (
-  echo Unknown host architecture "%PROCESSOR_ARCHITECTURE%"
-  goto :fail
+  echo Unknown host architecture^^!
+  exit /b 1
 )
 
-if "%~1" neq "" (
-  set MESA_ARCH=%~1
+if "%1" neq "" (
+  set MESA_ARCH=%1
 ) else (
   set MESA_ARCH=%HOST_ARCH%
 )
 
 if "%MESA_ARCH%" equ "x86" (
+  set TARGET_ARCH=x86
+  set LLVM_TARGETS_TO_BUILD=X86
   set TARGET_ARCH_NAME=i686
 ) else if "%MESA_ARCH%" equ "x64" (
+  set TARGET_ARCH=x64
+  set LLVM_TARGETS_TO_BUILD=X86
   set TARGET_ARCH_NAME=x86_64
 ) else if "%MESA_ARCH%" equ "arm64" (
+  set TARGET_ARCH=arm64
+  set LLVM_TARGETS_TO_BUILD=AArch64
   set TARGET_ARCH_NAME=aarch64
 ) else (
-  echo Unknown build architecture "%MESA_ARCH%"
-  goto :fail
+  echo Unknown "%MESA_ARCH%" build architecture^^!
+  exit /b 1
 )
 
-rem *** toolchain ***
-
-if /i "%ZINK_TOOLCHAIN%" equ "msvc" (
-  set CROSS=meson\meson-%MESA_ARCH%.txt
-  set CC_ARGS=-Dc_args="-wd4189 -wd4319" -Dcpp_args="-wd4189 -wd4319"
-) else if /i "%ZINK_TOOLCHAIN%" equ "clang-cl" (
-  set CROSS=meson\meson-clangcl-%MESA_ARCH%.txt
-  set CC_ARGS=-Dc_args="-Gy" -Dcpp_args="-Gy"
-) else (
-  echo Unknown ZINK_TOOLCHAIN "%ZINK_TOOLCHAIN%", use clang-cl or msvc
-  goto :fail
+set MESON_CROSS=--cross-file "%CD%\meson\meson-%MESA_ARCH%.txt"
+if "%MESA_ARCH%" equ "x86" (
+  set MESON_CROSS=%MESON_CROSS% -Dmin-windows-version=7
 )
 
-set LTO_ARGS=
-if defined ZINK_LTO if not "%ZINK_LTO%"=="0" (
-  if /i "%ZINK_TOOLCHAIN%" equ "clang-cl" (
-    set LTO_ARGS=-Db_lto=thin -Db_lto_mode=thin
+set PATH=%CD%\llvm-%MESA_ARCH%\bin;%CD%\winflexbison;%PATH%
+
+rem *** check dependencies ***
+
+where /q git.exe    || echo ERROR: "git.exe" not found    && exit /b 1
+where /q curl.exe   || echo ERROR: "curl.exe" not found   && exit /b 1
+where /q tar.exe    || echo ERROR: "tar.exe" not found    && exit /b 1
+where /q cmake.exe  || echo ERROR: "cmake.exe" not found  && exit /b 1
+where /q python.exe || echo ERROR: "python.exe" not found && exit /b 1
+where /q pip.exe    || echo ERROR: "pip.exe" not found    && exit /b 1
+
+where /q meson.exe || pip install meson || exit /b 1
+
+python.exe -c "import packaging" 2>nul || pip.exe install packaging || exit /b 1
+python.exe -c "import mako"      2>nul || pip.exe install mako      || exit /b 1
+python.exe -c "import yaml"      2>nul || pip.exe install pyyaml    || exit /b 1
+
+if "%GITHUB_WORKFLOW%" neq "" (
+  if exist "%ProgramFiles%\7-Zip\7z.exe" (
+    set SZIP="%ProgramFiles%\7-Zip\7z.exe"
   ) else (
-    echo WARNING: ZINK_LTO ignored for the msvc toolchain
+    where /q 7za.exe || (
+      echo ERROR: 7-Zip installation or "7za.exe" not found^^!
+      exit /b 1
+    )
+    set SZIP=7za.exe
   )
 )
 
-rem *** paths ***
-
-set SRC=mesa-src-%MESA_VERSION%
-set BUILD_DIR=mesa-build-zink-%ZINK_TOOLCHAIN%-%MESA_ARCH%
-set PREFIX=%CD%\mesa-zink-%ZINK_TOOLCHAIN%-%MESA_ARCH%
-
-if defined ZINK_DRY (
-  echo [dry] host          %HOST_ARCH%
-  echo [dry] target        %MESA_ARCH% / %TARGET_ARCH_NAME%
-  echo [dry] toolchain     %ZINK_TOOLCHAIN%
-  echo [dry] cross file    %CROSS%
-  echo [dry] extra args    %CC_ARGS% %LTO_ARGS%
-  echo [dry] source        %SRC%
-  echo [dry] build dir     %BUILD_DIR%
-  echo [dry] prefix        %PREFIX%
-  goto :done
+where /q ninja.exe || (
+  if "%HOST_ARCH%" equ "x86" (
+    echo Sorry, ninja binary is not available on 32-bit windows anymore^^!
+    exit /b 1
+  ) else if "%HOST_ARCH%" equ "x64" (
+    curl.exe -sfLO https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip || exit /b 1
+  ) else if "%HOST_ARCH%" equ "arm64" (
+    curl.exe -sfLo ninja-win.zip https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-winarm64.zip || exit /b 1
+  )
+  tar.exe -xf ninja-win.zip || exit /b 1
+  del ninja-win.zip 1>nul 2>nul
 )
 
-rem *** visual studio ***
+if not exist winflexbison (
+  echo Downloading win_flex_bison
+  mkdir winflexbison
+  pushd winflexbison
+  rem 2.5.25 is buggy when running parallel make, see: https://github.com/lexxmark/winflexbison/issues/86
+  curl.exe -sfL -o win_flex_bison.zip https://github.com/lexxmark/winflexbison/releases/download/v2.5.24/win_flex_bison-2.5.24.zip || exit /b 1
+  tar.exe -xf win_flex_bison.zip || exit /b 1
+  del win_flex_bison.zip 1>nul 2>nul
+  popd
+)
+
+rem *** find Visual Studio ***
 
 set VSCMD_SKIP_SENDTELEMETRY=1
-if not defined VS (
-  for /f "tokens=*" %%i in ('"%PF86%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.VisualStudio.Workload.NativeDesktop -property installationPath') do set VS=%%i
+if "%VS%" equ "" (
+  for /f "tokens=*" %%i in ('"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -requires Microsoft.VisualStudio.Workload.NativeDesktop -property installationPath') do set VS=%%i
 )
-if not defined VS (
-  echo ERROR: Visual Studio with the NativeDesktop workload not found
-  goto :fail
+if "!VS!" equ "" (
+  echo ERROR: Visual Studio installation not found^^!
+  exit /b 1
 )
 
-call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=%MESA_ARCH% -host_arch=%HOST_ARCH% -startdir=none -no_logo || goto :fail
+rem *** extra libs ***
+
+set LINK=version.lib ntdll.lib
+
+rem *** download mesa source ***
+
+rd /s /q mesa-%MESA_VERSION% 1>nul 2>nul
+
+call :get "https://archive.mesa3d.org/mesa-%MESA_VERSION%.tar.xz" "mesa-%MESA_VERSION%" "%MESA_SHA256%" || exit /b 1
 
 rem *** clang-cl / lld-link discovery (VS "C++ Clang tools for Windows") ***
 
-if /i "%ZINK_TOOLCHAIN%" equ "clang-cl" (
-  where /q clang-cl.exe
-  if errorlevel 1 (
-    set CLANG_DIR=
-    for /d %%d in ("%VS%\VC\Tools\Llvm\*") do if not defined CLANG_DIR if exist "%%d\bin\clang-cl.exe" set "CLANG_DIR=%%d\bin"
-    if not defined CLANG_DIR (
-      echo ERROR: clang-cl.exe not found, install the "C++ Clang tools for Windows" component
-      goto :fail
-    )
-    set "PATH=!CLANG_DIR!;!PATH!"
-    echo Using clang-cl from !CLANG_DIR!
+where /q clang-cl.exe
+if errorlevel 1 (
+  set CLANG_DIR=
+  for /d %%d in ("%VS%\VC\Tools\Llvm\*") do if not defined CLANG_DIR if exist "%%d\bin\clang-cl.exe" set "CLANG_DIR=%%d\bin"
+  if not defined CLANG_DIR (
+    echo ERROR: clang-cl.exe not found, install the "C++ Clang tools for Windows" component
+    goto :fail
   )
-  where /q lld-link.exe
-  if errorlevel 1 echo WARNING: lld-link.exe not found, link.exe is likely used instead
+  set "PATH=!CLANG_DIR!;!PATH!"
+  echo Using clang-cl from !CLANG_DIR!
 )
+where /q lld-link.exe
+if errorlevel 1 echo WARNING: lld-link.exe not found, link.exe is likely used instead
 
 rem *** dependencies ***
 
@@ -185,37 +200,26 @@ if not exist winflexbison (
 )
 
 
-rem *** mesa source ***
+rem *** download mesa source ***
 
-if defined ZINK_CLEAN (
-  rd /s /q "%SRC%" 1>nul 2>nul
-  rd /s /q "%BUILD_DIR%" 1>nul 2>nul
-)
+rd /s /q mesa-%MESA_VERSION% 1>nul 2>nul
 
-if not exist "%SRC%\NUL" (
-  call :fetch_mesa || goto :fail
-) else (
-  echo Using existing source tree "%SRC%"
-)
+call :get "https://archive.mesa3d.org/mesa-%MESA_VERSION%.tar.xz" "mesa-%MESA_VERSION%" "%MESA_SHA256%" || exit /b 1
 
 rem *** patches needed by the zink target only ***
-rem  gallium-static-build : libgallium_wgl static + link_whole into opengl32/libEGL
-rem  zink-static-build    : drop vk_dispatch_table from libvulkan_util
-rem  zink-swapchain-fix   : skip swapchain for GLFW helper/dummy windows
 
-call :apply patches\gallium-static-build.patch || goto :fail
-call :apply patches\zink-static-build.patch    || goto :fail
-call :apply patches\zink-swapchain-fix.patch   || goto :fail
+git.exe apply --directory=mesa-%MESA_VERSION% patches/gallium-use-tex-cache.patch     || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches/gallium-static-build.patch      || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-static-build.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-swapchain-fix.patch || exit /b 1
 
 rem *** build ***
 
-rd /s /q "%BUILD_DIR%" 1>nul 2>nul
-
+rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
 meson.exe setup ^
-  "%BUILD_DIR%" ^
-  "%SRC%" ^
-  --cross-file "%CROSS%" ^
-  --prefix="%PREFIX%" ^
+  mesa-build-%MESA_ARCH% ^
+  mesa-%MESA_VERSION% ^
+  --prefix="%CD%\mesa-zink-%MESA_ARCH%" ^
   --default-library=static ^
   --buildtype=release ^
   -Doptimization=3 ^
@@ -230,92 +234,110 @@ meson.exe setup ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
-  %CC_ARGS% ^
-  %LTO_ARGS% || goto :fail
+  -Dc_args="-Gy" ^
+  -Dcpp_args="-Gy" ^
+  -Db_lto=thin ^
+  -Db_lto_mode=thin ^
+  %MESON_CROSS% || exit /b 1
 
-ninja.exe -C "%BUILD_DIR%" install || goto :fail
+ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 
-echo.
-echo Done: "%PREFIX%"
-if exist "%PREFIX%\bin\opengl32.dll" for %%f in ("%PREFIX%\bin\opengl32.dll") do echo   opengl32.dll = %%~zf bytes
-if exist "%PREFIX%\bin\libEGL.dll"   for %%f in ("%PREFIX%\bin\libEGL.dll")   do echo   libEGL.dll   = %%~zf bytes
-echo Verify the toolchain actually used:
-echo   ninja -C "%BUILD_DIR%" -t commands src/gallium/targets/libgl-gdi/opengl32.dll ^| findstr /i "clang-cl link"
-echo   findstr /s /i "O2" "%BUILD_DIR%\*.rsp"
-goto :done
+rem *** done ***
 
+if "%GITHUB_WORKFLOW%" neq "" (
+  @REM  mkdir archive-llvmpipe-%MESA_ARCH%
+  @REM  pushd archive-llvmpipe-%MESA_ARCH%
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-llvmpipe-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
+  @REM  popd
 
-rem =====================================================================
-rem  helpers
-rem =====================================================================
+  @REM  mkdir archive-lavapipe-%MESA_ARCH%
+  @REM  pushd archive-lavapipe-%MESA_ARCH%
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\vulkan_lvp.dll                  . || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-lavapipe-%MESA_ARCH%-%MESA_VERSION%.7z      || exit /b 1
+  @REM  popd
 
-:done
-popd
-endlocal
-exit /b 0
+  @REM  mkdir archive-d3d12-%MESA_ARCH%
+  @REM  pushd archive-d3d12-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-d3d12-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
+  @REM  popd
 
-:fail
-popd
-endlocal
-exit /b 1
+  mkdir archive-zink-%MESA_ARCH%
+  pushd archive-zink-%MESA_ARCH%
+  copy /y ..\mesa-zink-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+  copy /y ..\mesa-zink-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+  %SZIP% a -mx=9 -mqs=on ..\mesa-zink-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
+  popd
 
-rem ---------------------------------------------------------------
-rem  :trim <varname> - strip trailing spaces from a variable
-rem ---------------------------------------------------------------
-:trim
-set "_v=!%~1!"
-:trim_loop
-if not defined %~1 exit /b 0
-if not "!_v:~-1!"==" " exit /b 0
-set "_v=!_v:~0,-1!"
-set "%~1=!_v!"
-goto :trim_loop
+  @REM  mkdir archive-dzn-%MESA_ARCH%
+  @REM  pushd archive-dzn-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\vulkan_dzn.dll                  . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-dzn-%MESA_ARCH%-%MESA_VERSION%.7z        || exit /b 1
+  @REM  popd
 
-rem ---------------------------------------------------------------
-rem  :fetch_mesa - download, verify and unpack the mesa tarball
-rem ---------------------------------------------------------------
-:fetch_mesa
-set TARBALL=mesa-%MESA_VERSION%.tar.xz
-if not exist "%TARBALL%" (
-  echo Downloading %TARBALL%
-  curl.exe -sfLo "%TARBALL%" "https://archive.mesa3d.org/%TARBALL%" || exit /b 1
+  @REM  mkdir archive-mft-%MESA_ARCH%
+  @REM  pushd archive-mft-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh264enchmft.dll          . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh265enchmft.dll          . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msav1enchmft.dll           . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-mft-%MESA_ARCH%-%MESA_VERSION%.7z   || exit /b 1
+  @REM  popd
+
+  echo MESA_VERSION=%MESA_VERSION%>>"%GITHUB_OUTPUT%"
+  echo LLVM_VERSION=%LLVM_VERSION%>>"%GITHUB_OUTPUT%"
+  echo LLVM_RELEASE=%LLVM_RELEASE%>>"%GITHUB_OUTPUT%"
 )
-echo Checking %TARBALL% sha256
-set HASH=
-for /f "tokens=*" %%s in ('certutil.exe -hashfile "%TARBALL%" sha256 ^| findstr /r "^[0-9a-f][0-9a-f]*$"') do set HASH=%%s
-if /i not "%HASH%"=="%MESA_SHA256%" (
-  echo ERROR: sha256 mismatch for %TARBALL%
-  echo   expected %MESA_SHA256%
-  echo   actual   %HASH%
-  exit /b 1
-)
-echo Unpacking %TARBALL%
-rd /s /q _mesa-unpack 1>nul 2>nul
-mkdir _mesa-unpack || exit /b 1
-tar.exe -xf "%TARBALL%" -C _mesa-unpack || exit /b 1
-if not exist "_mesa-unpack\mesa-%MESA_VERSION%\NUL" (
-  echo ERROR: unexpected tarball layout
-  exit /b 1
-)
-move "_mesa-unpack\mesa-%MESA_VERSION%" "%SRC%" >nul || exit /b 1
-rd /s /q _mesa-unpack 1>nul 2>nul
-exit /b 0
 
-rem ---------------------------------------------------------------
-rem  :apply <patch> - idempotent fetch-less patch application
-rem ---------------------------------------------------------------
-:apply
-set PATCH=%~1
-git.exe apply --check --directory="%SRC%" "%PATCH%" 2>nul
-if not errorlevel 1 (
-  git.exe apply --directory="%SRC%" "%PATCH%" || exit /b 1
-  echo   applied %PATCH%
-  exit /b 0
+echo Done^^!
+
+goto :eof
+
+
+:get
+rem arguments <url> <folder> <sha256>
+set URL=%~1
+set FILENAME=%~nx1
+set FOLDER=%~2
+set SHA256=%~3
+
+if exist "%FOLDER%" goto :eof
+
+if not exist "%FILENAME%" (
+  echo Downloading %FILENAME%
+  curl.exe -sfLo "%FILENAME%" "%URL%" || exit /b 1
 )
-git.exe apply --reverse --check --directory="%SRC%" "%PATCH%" 2>nul
-if not errorlevel 1 (
-  echo   already applied %PATCH%
-  exit /b 0
+
+echo Checking %FILENAME% sha256
+for /f "tokens=*" %%s in ('certutil.exe -hashfile "%FILENAME%" sha256 ^| findstr /v hash') do (
+  if "%%s" neq "%SHA256%" (
+    echo SHA256 hash mismatch for %FILENAME%
+    echo Expected: %SHA256%
+    echo Actual:   %%s
+    exit /b 1
+  )
 )
-echo ERROR: patch does not apply: %PATCH%
-exit /b 1
+
+echo Unpacking %FILENAME%
+tar.exe -xf "%FILENAME%" || exit /b 1
+
+goto :eof
