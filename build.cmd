@@ -305,8 +305,8 @@ meson.exe setup ^
   -Doptimization=3 ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319 /Gy /GL" ^
-  -Dcpp_args="/Gy /GL" ^
+  -Dc_args="-wd4189 -wd4319 /Gy /GL /Ob3" ^
+  -Dcpp_args="/Gy /GL /Ob3" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
