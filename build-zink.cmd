@@ -49,7 +49,7 @@ if "%MESA_ARCH%" equ "x86" (
   exit /b 1
 )
 
-set MESON_CROSS=--cross-file "%CD%\meson\meson-%MESA_ARCH%.txt"
+set MESON_CROSS=--cross-file "%CD%\meson\meson-clangcl-%MESA_ARCH%.txt"
 if "%MESA_ARCH%" equ "x86" (
   set MESON_CROSS=%MESON_CROSS% -Dmin-windows-version=7
 )
@@ -158,10 +158,6 @@ where /q meson.exe || pip install meson || exit /b 1
 python.exe -c "import packaging" 2>nul || pip.exe install packaging || exit /b 1
 python.exe -c "import mako"      2>nul || pip.exe install mako      || exit /b 1
 python.exe -c "import yaml"      2>nul || pip.exe install pyyaml    || exit /b 1
-
-if not defined VULKAN_SDK if exist "%CD%\vulkan\NUL" set "VULKAN_SDK=%CD%\vulkan"
-if defined VULKAN_SDK set "PATH=%VULKAN_SDK%\bin;%PATH%"
-if not defined VULKAN_SDK echo WARNING: VULKAN_SDK not set, zink configure may not find the vulkan loader
 
 if "%GITHUB_WORKFLOW%" neq "" (
   if exist "%ProgramFiles%\7-Zip\7z.exe" (
