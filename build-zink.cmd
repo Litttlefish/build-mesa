@@ -230,10 +230,7 @@ meson.exe setup ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
-  -Dc_args="-Gy" ^
-  -Dcpp_args="-Gy" ^
-  -Db_lto=thin ^
-  -Db_lto_mode=thin ^
+  -Dflto ^
   %MESON_CROSS% || exit /b 1
 
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
