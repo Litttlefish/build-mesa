@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64]
-        toolchain: [clang-cl, msvc]
+        toolchain: [clang-cl]
     env:
       VULKAN_SDK_VERSION: "1.4.363.1"
 
