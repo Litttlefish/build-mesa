@@ -153,6 +153,8 @@ git.exe apply --directory=mesa-%MESA_VERSION% patches/zink-swapchain-fix.patch |
 
 rem *** build ***
 
+set "MSVC_INTRIN_ALIASES=-D_interlockedexchange=_InterlockedExchange -D_interlockedexchange64=_InterlockedExchange64 -D_interlockedcompareexchange=_InterlockedCompareExchange -D_interlockedcompareexchange64=_InterlockedCompareExchange64 -D_interlockedexchangeadd=_InterlockedExchangeAdd -D_interlockedexchangeadd64=_InterlockedExchangeAdd64 -D_interlockedincrement=_InterlockedIncrement -D_interlockedincrement64=_InterlockedIncrement64 -D_interlockeddecrement=_InterlockedDecrement -D_interlockeddecrement64=_InterlockedDecrement64"
+
 rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
 meson.exe setup ^
   mesa-build-%MESA_ARCH% ^
@@ -172,6 +174,8 @@ meson.exe setup ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
+  -Dc_args=%MSVC_INTRIN_ALIASES% ^
+  -Dcpp_args=%MSVC_INTRIN_ALIASES% ^
   %MESON_CROSS% || exit /b 1
 
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
