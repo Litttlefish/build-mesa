@@ -174,8 +174,8 @@ meson.exe setup ^
   -Degl=enabled ^
   -Dgles1=enabled ^
   -Dgles2=enabled ^
-  -Dc_args=%MSVC_INTRIN_ALIASES% ^
-  -Dcpp_args=%MSVC_INTRIN_ALIASES% ^
+  -Dc_args="%MSVC_INTRIN_ALIASES%" ^
+  -Dcpp_args="%MSVC_INTRIN_ALIASES%"" ^
   %MESON_CROSS% || exit /b 1
 
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
