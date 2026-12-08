@@ -302,6 +302,7 @@ meson.exe setup ^
   --prefix="%CD%\mesa-zink-%MESA_ARCH%" ^
   --default-library=static ^
   -Dbuildtype=release ^
+  -Doptimization=3 ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
   -Dc_args="-wd4189 -wd4319 /Gy /GL" ^
