@@ -131,15 +131,59 @@ if /i "%ZINK_TOOLCHAIN%" equ "clang-cl" (
 
 rem *** dependencies ***
 
-where /q meson.exe || (echo ERROR: meson.exe not found & goto :fail)
-where /q ninja.exe || (echo ERROR: ninja.exe not found & goto :fail)
-where /q git.exe   || (echo ERROR: git.exe not found & goto :fail)
-where /q curl.exe  || (echo ERROR: curl.exe not found & goto :fail)
-where /q tar.exe   || (echo ERROR: tar.exe not found & goto :fail)
+where /q git.exe    || echo ERROR: "git.exe" not found    && exit /b 1
+where /q curl.exe   || echo ERROR: "curl.exe" not found   && exit /b 1
+where /q tar.exe    || echo ERROR: "tar.exe" not found    && exit /b 1
+where /q cmake.exe  || echo ERROR: "cmake.exe" not found  && exit /b 1
+where /q python.exe || echo ERROR: "python.exe" not found && exit /b 1
+where /q pip.exe    || echo ERROR: "pip.exe" not found    && exit /b 1
+
+where /q meson.exe || pip install meson || exit /b 1
+
+python.exe -c "import packaging" 2>nul || pip.exe install packaging || exit /b 1
+python.exe -c "import mako"      2>nul || pip.exe install mako      || exit /b 1
+python.exe -c "import yaml"      2>nul || pip.exe install pyyaml    || exit /b 1
 
 if not defined VULKAN_SDK if exist "%CD%\vulkan\NUL" set "VULKAN_SDK=%CD%\vulkan"
 if defined VULKAN_SDK set "PATH=%VULKAN_SDK%\bin;%PATH%"
 if not defined VULKAN_SDK echo WARNING: VULKAN_SDK not set, zink configure may not find the vulkan loader
+
+if "%GITHUB_WORKFLOW%" neq "" (
+  if exist "%ProgramFiles%\7-Zip\7z.exe" (
+    set SZIP="%ProgramFiles%\7-Zip\7z.exe"
+  ) else (
+    where /q 7za.exe || (
+      echo ERROR: 7-Zip installation or "7za.exe" not found^^!
+      exit /b 1
+    )
+    set SZIP=7za.exe
+  )
+)
+
+where /q ninja.exe || (
+  if "%HOST_ARCH%" equ "x86" (
+    echo Sorry, ninja binary is not available on 32-bit windows anymore^^!
+    exit /b 1
+  ) else if "%HOST_ARCH%" equ "x64" (
+    curl.exe -sfLO https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip || exit /b 1
+  ) else if "%HOST_ARCH%" equ "arm64" (
+    curl.exe -sfLo ninja-win.zip https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-winarm64.zip || exit /b 1
+  )
+  tar.exe -xf ninja-win.zip || exit /b 1
+  del ninja-win.zip 1>nul 2>nul
+)
+
+if not exist winflexbison (
+  echo Downloading win_flex_bison
+  mkdir winflexbison
+  pushd winflexbison
+  rem 2.5.25 is buggy when running parallel make, see: https://github.com/lexxmark/winflexbison/issues/86
+  curl.exe -sfL -o win_flex_bison.zip https://github.com/lexxmark/winflexbison/releases/download/v2.5.24/win_flex_bison-2.5.24.zip || exit /b 1
+  tar.exe -xf win_flex_bison.zip || exit /b 1
+  del win_flex_bison.zip 1>nul 2>nul
+  popd
+)
+
 
 rem *** mesa source ***
 
