@@ -1,0 +1,49 @@
+# 放到 .github/workflows/ 下，或者把 job 贴进现有的 build-mesa.yml。
+# 只做 zink 变体，不参与现有的 release job（产物不是 mesa-*-<version>.7z，不会被它捡走）。
+
+name: zink-variant
+
+on:
+  workflow_dispatch:
+
+jobs:
+  zink:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64]
+        toolchain: [clang-cl, msvc]
+    env:
+      VULKAN_SDK_VERSION: "1.4.363.1"
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v6
+
+      - name: install vulkan sdk
+        shell: cmd
+        run: |
+          curl -fL -o vulkan-sdk.exe https://sdk.lunarg.com/sdk/download/%VULKAN_SDK_VERSION%/windows/vulkansdk-windows-X64-%VULKAN_SDK_VERSION%.exe || exit /b 1
+          vulkan-sdk.exe --root %cd%\vulkan --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core || exit /b 1
+
+      - name: build zink
+        shell: cmd
+        run: |
+          set PATH=%cd%\vulkan\bin;%PATH%
+          set ZINK_TOOLCHAIN=${{ matrix.toolchain }}
+          call build-zink.cmd ${{ matrix.arch }}
+
+      - name: toolchain sanity
+        shell: cmd
+        run: |
+          dir mesa-zink-${{ matrix.toolchain }}-${{ matrix.arch }}\bin\*.dll
+          ninja -C mesa-build-zink-${{ matrix.toolchain }}-${{ matrix.arch }} -t commands src/gallium/targets/libgl-gdi/opengl32.dll | findstr /i "link" || exit /b 0
+
+      - name: upload
+        uses: actions/upload-artifact@v6
+        with:
+          name: zink-${{ matrix.toolchain }}-${{ matrix.arch }}
+          path: mesa-zink-${{ matrix.toolchain }}-${{ matrix.arch }}\bin\*.dll
+          if-no-files-found: error
+          compression-level: 0

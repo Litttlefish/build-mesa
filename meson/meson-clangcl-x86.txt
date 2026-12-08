@@ -1,0 +1,15 @@
+# untested: clang-cl targets the host by default, so a 32-bit build needs --target
+# if meson rejects the list form, replace with a wrapper script or set CC/CXX instead
+[binaries]
+c = ['clang-cl', '--target=i686-pc-windows-msvc']
+cpp = ['clang-cl', '--target=i686-pc-windows-msvc']
+c_ld = 'lld-link'
+
+[host_machine]
+system = 'windows'
+cpu_family = 'x86'
+cpu = 'i686'
+endian = 'little'
+
+[properties]
+skip_sanity_check = true
