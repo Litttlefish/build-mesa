@@ -15,6 +15,8 @@ jobs:
         arch: [x64]
         toolchain: [clang-cl]
     env:
+      LLVM_VERSION: "23.1.5"
+      LLVM_ROOT: C:\LLVM
       VULKAN_SDK_VERSION: "1.4.363.1"
 
     steps:
@@ -26,6 +28,42 @@ jobs:
         run: |
           curl -fL -o vulkan-sdk.exe https://sdk.lunarg.com/sdk/download/%VULKAN_SDK_VERSION%/windows/vulkansdk-windows-X64-%VULKAN_SDK_VERSION%.exe || exit /b 1
           vulkan-sdk.exe --root %cd%\vulkan --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core || exit /b 1
+      
+      - name: install llvm
+        if: matrix.toolchain == 'clang-cl'
+        shell: cmd
+        run: |
+          curl -fLo "%RUNNER_TEMP%\llvm-%LLVM_VERSION%-win64.exe" ^
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-%LLVM_VERSION%/LLVM-%LLVM_VERSION%-win64.exe || exit /b 1
+      - name: unpack llvm
+        if: matrix.toolchain == 'clang-cl'
+        shell: cmd
+        run: |
+          rem NSIS 静默安装: /S 大写, /D= 必须是最后一个参数且不能带引号
+          rem NSIS 是 GUI 程序, 裸跑 cmd 不会等, 所以要用 start /wait
+          if exist "%LLVM_ROOT%" rd /s /q "%LLVM_ROOT%"
+          start "" /wait "%RUNNER_TEMP%\llvm-%LLVM_VERSION%-win64.exe" /S /D=%LLVM_ROOT% || exit /b 1
+          if not exist "%LLVM_ROOT%\bin\clang-cl.exe" (echo ERROR: LLVM install failed & exit /b 1)
+      # 低于 22 直接失败, 别让 STL 的 static_assert 在后面才炸
+      - name: verify clang
+        if: matrix.toolchain == 'clang-cl'
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LLVM_ROOT 'bin\clang-cl.exe'
+          $line = (& $exe --version | Select-Object -First 1)
+          Write-Host $line
+          if ($line -notmatch 'clang version (\d+)\.') { throw "cannot parse clang version: $line" }
+          $major = [int]$Matches[1]
+          if ($major -lt 22) { throw "clang $major is too old: MSVC 14.52 STL requires Clang 22+" }
+          foreach ($n in 'clang-cl', 'lld-link') {
+            $p = Join-Path $env:LLVM_ROOT "bin\$n.exe"
+            if (-not (Test-Path $p)) { throw "missing $p" }
+            $v = (& $p --version | Select-Object -First 1)
+            Write-Host "$n`: $v"
+          }
+          # 只写路径本身; 交给 runner 追加, 不要自己拼 PATH
+          "$($env:LLVM_ROOT)\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
 
       - name: build zink
         shell: cmd
