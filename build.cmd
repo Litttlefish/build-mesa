@@ -303,9 +303,11 @@ meson.exe setup ^
   --prefix="%CD%\mesa-zink-%MESA_ARCH%" ^
   --default-library=static ^
   -Dbuildtype=release ^
+  -Doptimization=3 ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319 /Gy" ^
+  -Dc_args="-wd4189 -wd4319 /Gy /GL /Ob3" ^
+  -Dcpp_args="/Gy /GL /Ob3" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
@@ -314,7 +316,8 @@ meson.exe setup ^
   -Degl=disabled ^
   -Dgles1=disabled ^
   -Dgles2=disabled ^
-  -Dc_link_args="/OPT:REF /OPT:ICF" ^
+  -Dc_link_args="/OPT:REF /OPT:ICF /LTCG" ^
+  -Dcpp_link_args="/OPT:REF /OPT:ICF /LTCG" ^
   %MESON_CROSS% || exit /b 1
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 

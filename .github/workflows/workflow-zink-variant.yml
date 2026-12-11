@@ -15,6 +15,8 @@ jobs:
         arch: [x64]
         toolchain: [clang-cl]
     env:
+      LLVM_VERSION: "23.1.5"
+      LLVM_ROOT: C:\LLVM
       VULKAN_SDK_VERSION: "1.4.363.1"
 
     steps:
@@ -26,7 +28,14 @@ jobs:
         run: |
           curl -fL -o vulkan-sdk.exe https://sdk.lunarg.com/sdk/download/%VULKAN_SDK_VERSION%/windows/vulkansdk-windows-X64-%VULKAN_SDK_VERSION%.exe || exit /b 1
           vulkan-sdk.exe --root %cd%\vulkan --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.core || exit /b 1
-
+      
+      - name: install llvm
+        uses: yasuo-ozu/llvm-full@a1.0.0
+        with:
+          version: '23.1.5'
+          target: windows-msvc
+          env: true
+  
       - name: build zink
         shell: cmd
         run: |
