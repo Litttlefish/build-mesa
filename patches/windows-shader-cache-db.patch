@@ -1145,6 +1145,98 @@ index f6097d8..909d9e3 100644
  
  #ifdef __cplusplus
  }
+diff --git a/src/util/mesa_cache_db_multipart.c b/src/util/mesa_cache_db_multipart.c
+index d6cc5ab..019916e 100644
+--- a/src/util/mesa_cache_db_multipart.c
++++ b/src/util/mesa_cache_db_multipart.c
+@@ -7,6 +7,17 @@
+ #include <sys/stat.h>
+ 
+ #include "detect_os.h"
++
++#if DETECT_OS_WINDOWS
++#include <direct.h>
++#include <errno.h>
++#include <windows.h>
++
++#include "u_string.h"
++#else
++#include <errno.h>
++#endif
++
+ #include "string.h"
+ #include "mesa_cache_db_multipart.h"
+ #include "u_debug.h"
+@@ -15,9 +26,6 @@ bool
+ mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
+                              const char *cache_path)
+ {
+-#if DETECT_OS_WINDOWS
+-   return false;
+-#else
+    db->num_parts = debug_get_num_option("MESA_DISK_CACHE_DATABASE_NUM_PARTS", 50);
+    db->cache_path = cache_path;
+    db->parts = calloc(db->num_parts, sizeof(*db->parts));
+@@ -27,16 +35,12 @@ mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
+    simple_mtx_init(&db->lock, mtx_plain);
+ 
+    return true;
+-#endif
+ }
+ 
+ static bool
+ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
+                                          unsigned int part)
+ {
+-#if DETECT_OS_WINDOWS
+-   return false;
+-#else
+    struct mesa_cache_db *db_part;
+    bool db_opened = false;
+    char *part_path = NULL;
+@@ -47,8 +51,22 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
+    if (asprintf(&part_path, "%s/part%u", db->cache_path, part) == -1)
+       return false;
+ 
++#if DETECT_OS_WINDOWS
++   /* part directories are created here, so the UTF-8 to UTF-16 conversion is
++    * needed; _wmkdir also reports an existing directory as errno == EEXIST. */
++   wchar_t *wpart_path = strdup_utf8_wstr(part_path);
++   if (!wpart_path)
++      goto free_path;
++
++   const int mkdir_ret = _wmkdir(wpart_path);
++   free(wpart_path);
++
++   if (mkdir_ret == -1 && errno != EEXIST)
++      goto free_path;
++#else
+    if (mkdir(part_path, 0755) == -1 && errno != EEXIST)
+       goto free_path;
++#endif
+ 
+    db_part = calloc(1, sizeof(*db_part));
+    if (!db_part)
+@@ -69,7 +87,11 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
+    /* remove old pre multi-part cache */
+    mesa_db_wipe_path(db->cache_path);
+ 
++#if DETECT_OS_WINDOWS
++   MemoryBarrier();
++#else
+    __sync_synchronize();
++#endif
+ 
+    db->parts[part] = db_part;
+ 
+@@ -77,7 +99,6 @@ free_path:
+    free(part_path);
+ 
+    return db_opened;
+-#endif
+ }
+ 
+ static bool
 diff --git a/src/util/u_string.c b/src/util/u_string.c
 index e53eee3..9b1ca9b 100644
 --- a/src/util/u_string.c
