@@ -23,6 +23,50 @@ index 59d30c8..9098731 100644
  
  if with_shader_cache
    pre_args += '-DENABLE_SHADER_CACHE'
+diff --git a/src/mesa/main/shaderapi.c b/src/mesa/main/shaderapi.c
+index 06b6a70..403e675 100644
+--- a/src/mesa/main/shaderapi.c
++++ b/src/mesa/main/shaderapi.c
+@@ -99,23 +99,6 @@
+    shader_replacement.h can be generated at build time, or copied
+    from an external folder, or any other method.
+ */
+-#else
+-struct _shader_replacement {
+-   const char *app;
+-   const char *blake3;
+-   mesa_shader_stage stage;
+-};
+-struct _shader_replacement shader_replacements[0];
+-
+-static char *try_direct_replace(const char *app, const char *source)
+-{
+-   return NULL;
+-}
+-
+-static char* load_shader_replacement(struct _shader_replacement *repl)
+-{
+-   return NULL;
+-}
+ #endif
+ #endif
+ 
+@@ -2019,6 +2002,7 @@ _mesa_read_shader_source(const mesa_shader_stage stage, const char *source,
+ 
+    _mesa_blake3_format(blake3_str, blake3);
+ 
++#if CUSTOM_SHADER_REPLACEMENT
+    if (!debug_get_bool_option("MESA_NO_SHADER_REPLACEMENT", false)) {
+       const char *process_name = util_get_process_name();
+ 
+@@ -2041,6 +2025,7 @@ _mesa_read_shader_source(const mesa_shader_stage stage, const char *source,
+          return load_shader_replacement(&shader_replacements[i]);
+       }
+    }
++#endif
+ 
+    if (!path_exists)
+       return NULL;
 diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
 index 3aaa4a8..a62d71a 100644
 --- a/src/util/disk_cache.c
