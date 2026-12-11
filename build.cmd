@@ -330,7 +330,7 @@ if "%avx2%" equ "1" (
   meson.exe setup ^
     mesa-build-%MESA_ARCH% ^
     mesa-%MESA_VERSION% ^
-    --prefix="%CD%\mesa-zink-%MESA_ARCH%-avx2" ^
+    --prefix="%CD%\mesa-zink-avx2-%MESA_ARCH%" ^
     --default-library=static ^
     -Dbuildtype=release ^
     -Doptimization=3 ^
@@ -400,16 +400,16 @@ if "%GITHUB_WORKFLOW%" neq "" (
   popd
 
   if "%avx2%" equ "1" (
-    mkdir archive-zink-%MESA_ARCH%-avx2
-    pushd archive-zink-%MESA_ARCH%-avx2
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\opengl32.dll     .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libEGL.dll       .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libEGL.lib       .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libGLESv1_CM.dll .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libGLESv1_CM.lib .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libGLESv2.dll    .           || exit /b 1
-    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libGLESv2.lib    .           || exit /b 1
-    %SZIP% a -mx=9 -mqs=on ..\mesa-zink-%MESA_ARCH%-avx2-%MESA_VERSION%.7z || exit /b 1
+    mkdir archive-zink-avx2-%MESA_ARCH%
+    pushd archive-zink-avx2-%MESA_ARCH%
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+    copy /y ..\mesa-zink-avx2-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+    %SZIP% a -mx=9 -mqs=on ..\mesa-zink-avx2-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
     popd
   )
 
