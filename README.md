@@ -4,35 +4,47 @@ Automatic builds of [mesa][] OpenGL & Vulkan implementations for Windows (x86, x
 
 Builds are **static** linked to their dependencies, just place necessary dll file(s) next to your exe.
 
+This fork added some modification to zink:
+
+- Windows-side shader cache database implementation (can be disabled with `MESA_SHADER_CACHE_DISABLE=1`, and read stderr logs with `MESA_SHADER_CACHE_SHOW_STATS=1`)
+
+- A fix for hidden GLFW helper windows, which no longer have a swapchain
+
+- `/MD` conpilation in order to work with [this thing](https://github.com/Litttlefish/mimalloc_replace)
+
+- `/GL` and `/LTCG` as LTO replacement
+
+- Some tweak flags (didn't thouroughly tested though): `/Ob3`, and tries to compile with newer vulkan/c/cpp versions
+
 # Download
 
 Binaries available as 7z archive in [latest release][] page. Following builds are provided:
 
-* [llvmpipe][] - software implementation of OpenGL using [LLVM][]
-* [d3d12][] - [Collabora & Microsoft][collabora-d3d12] implementation of OpenGL using D3D12
-* [zink][] - [Collabora][collabora-zink] implementation of OpenGL using Vulkan
-* [lavapipe][] - software implementation of Vulkan using [LLVM][]
-* dzn - Microsoft implementation of Vulkan using D3D12
-* [mft][] -  hardware accelerated video encoders for AVC, HEVC and AV1 using D3D12
+- [llvmpipe][] - software implementation of OpenGL using [LLVM][]
+- [d3d12][] - [Collabora & Microsoft][collabora-d3d12] implementation of OpenGL using D3D12
+- [zink][] - [Collabora][collabora-zink] implementation of OpenGL using Vulkan
+- [lavapipe][] - software implementation of Vulkan using [LLVM][]
+- dzn - Microsoft implementation of Vulkan using D3D12
+- [mft][] -  hardware accelerated video encoders for AVC, HEVC and AV1 using D3D12
 
 # Using OpenGL
 
 All OpenGL implementations (llvmpipe, d3d12, zink) come in two flavors:
 
-* `opengl32.dll` file - use [WGL][] to create GL context
-* `libEGL.dll` file - use [EGL][] to create GL context
+- `opengl32.dll` file - use [WGL][] to create GL context
+- `libEGL.dll` file - use [EGL][] to create GL context
 
 Both options support creating context for full [OpenGL][GL] (core and compatibility), and [OpenGL ES][GLES] v1/2/3.
 
 Core context for OpenGL on WGL can be created as usual, with [WGL_ARB_create_context][] extension.
 
-To create OpenGL ES context on WGL use [WGL_EXT_create_context_es2_profile][] extension. 
+To create OpenGL ES context on WGL use [WGL_EXT_create_context_es2_profile][] extension.
 
 Latest EGL, WGL, OpenGL and OpenGL ES headers can be downloaded from their registries on khronos website:
 
-* https://registry.khronos.org/EGL/
-* https://registry.khronos.org/OpenGL/index_gl.php#headers
-* https://registry.khronos.org/OpenGL/index_es.php#headers
+- <https://registry.khronos.org/EGL/>
+- <https://registry.khronos.org/OpenGL/index_gl.php#headers>
+- <https://registry.khronos.org/OpenGL/index_es.php#headers>
 
 # Using EGL
 
@@ -70,19 +82,19 @@ folder, and for 64-bit arm use `arm64` folder.
 
 First make sure you have installed all necessary depenendencies:
 
-* [Python][] - with [pip][] for installing `meson`, `packaging`, `mako` and `yaml` packages if they are missing
-* [Visual Studio 2022][] (or 2026) - with [Desktop development with C++][workload] workload installed
-* [7-Zip][] - either full installer, or just `7za.exe` file from "7-Zip Extra" archive
-* [CMake][]
-* [Git][]
-* [ninja.exe][] - will be automatically downloaded if missing
-* `tar.exe` and `curl.exe` - nowadays comes with [Windows 10/11][curl.exe]
+- [Python][] - with [pip][] for installing `meson`, `packaging`, `mako` and `yaml` packages if they are missing
+- [Visual Studio 2022][] (or 2026) - with [Desktop development with C++][workload] workload installed
+- [7-Zip][] - either full installer, or just `7za.exe` file from "7-Zip Extra" archive
+- [CMake][]
+- [Git][]
+- [ninja.exe][] - will be automatically downloaded if missing
+- `tar.exe` and `curl.exe` - nowadays comes with [Windows 10/11][curl.exe]
 
 Then run `build.cmd` batch file when these tools are installed. It accepts optional argument specifying architecture:
 
-* `build.cmd x86` - for 32-bit Windows
-* `build.cmd x64` - for 64-bit Windows
-* `build.cmd arm64` - for Windows on ARM64, for example to use on Qualcomm Snapdragon X Elite devices
+- `build.cmd x86` - for 32-bit Windows
+- `build.cmd x64` - for 64-bit Windows
+- `build.cmd arm64` - for Windows on ARM64, for example to use on Qualcomm Snapdragon X Elite devices
 
 Output files will be placed in `mesa-[name]-[arch]` folders.
 
