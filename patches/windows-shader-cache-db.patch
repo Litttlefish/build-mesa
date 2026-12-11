@@ -68,7 +68,7 @@ index 06b6a70..403e675 100644
     if (!path_exists)
        return NULL;
 diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
-index 3aaa4a8..a62d71a 100644
+index 3aaa4a8..0a9bede 100644
 --- a/src/util/disk_cache.c
 +++ b/src/util/disk_cache.c
 @@ -24,18 +24,23 @@
@@ -138,6 +138,23 @@ index 3aaa4a8..a62d71a 100644
  
        if (cache->type == DISK_CACHE_DATABASE)
           mesa_cache_db_multipart_close(&cache->cache_db);
+@@ -633,6 +648,16 @@ disk_cache_get(struct disk_cache *cache, const cache_key key, size_t *size)
+          p_atomic_inc(&cache->stats.hits);
+       else
+          p_atomic_inc(&cache->stats.misses);
++
++      /* A process may exit without tearing the GL context down, in which case
++       * disk_cache_destroy() never runs and the totals are never printed.
++       * Log them periodically as well, so that MESA_SHADER_CACHE_SHOW_STATS
++       * works without a clean shutdown.
++       */
++      const unsigned queries = cache->stats.hits + cache->stats.misses;
++      if (queries && (queries % 256) == 0)
++         mesa_logi("disk shader cache: hits = %u, misses = %u\n",
++                   cache->stats.hits, cache->stats.misses);
+    }
+ 
+    return buf;
 diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
 index 15b6a81..2f84f91 100644
 --- a/src/util/disk_cache_os.c
@@ -906,6 +923,33 @@ index 40251f3..9ae1683 100644
 -#endif
 -
  #endif /* DISK_CACHE_OS_H */
+diff --git a/src/util/log.c b/src/util/log.c
+index b594a8f..8aec271 100644
+--- a/src/util/log.c
++++ b/src/util/log.c
+@@ -142,7 +142,21 @@ mesa_log_init_once(void)
+ 
+    mesa_log_file = stderr;
+ 
+-#if !DETECT_OS_WINDOWS
++#if DETECT_OS_WINDOWS
++   /* stderr is not visible for GUI applications without a console, so honour
++    * MESA_LOG_FILE here too.  MESA_LOG_FILE_AUTO is not supported on this
++    * platform, it would need a mkstemps() equivalent. */
++   {
++      const char *log_file = os_get_option("MESA_LOG_FILE");
++      if (log_file) {
++         FILE *fp = fopen(log_file, "w");
++         if (fp) {
++            mesa_log_file = fp;
++            mesa_log_control |= MESA_LOG_CONTROL_FILE;
++         }
++      }
++   }
++#else
+    if (__normal_user()) {
+       FILE *fp = NULL;
+ 
 diff --git a/src/util/mesa_cache_db.c b/src/util/mesa_cache_db.c
 index 0daac81..d4db410 100644
 --- a/src/util/mesa_cache_db.c
@@ -1146,7 +1190,7 @@ index f6097d8..909d9e3 100644
  #ifdef __cplusplus
  }
 diff --git a/src/util/mesa_cache_db_multipart.c b/src/util/mesa_cache_db_multipart.c
-index d6cc5ab..019916e 100644
+index d6cc5ab..f87eb71 100644
 --- a/src/util/mesa_cache_db_multipart.c
 +++ b/src/util/mesa_cache_db_multipart.c
 @@ -7,6 +7,17 @@
@@ -1167,17 +1211,27 @@ index d6cc5ab..019916e 100644
  #include "string.h"
  #include "mesa_cache_db_multipart.h"
  #include "u_debug.h"
-@@ -15,9 +26,6 @@ bool
+@@ -15,10 +26,17 @@ bool
  mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
                               const char *cache_path)
  {
--#if DETECT_OS_WINDOWS
++   /* A single-user desktop build only needs a handful of parts: fewer, larger
++    * files mean less index scanning and a tidier cache directory (Windows also
++    * has no cheap way to share the per-part index between processes).  The
++    * MESA_DISK_CACHE_DATABASE_NUM_PARTS environment variable still overrides
++    * this value. */
+ #if DETECT_OS_WINDOWS
 -   return false;
--#else
-    db->num_parts = debug_get_num_option("MESA_DISK_CACHE_DATABASE_NUM_PARTS", 50);
++   const int default_parts = 8;
+ #else
+-   db->num_parts = debug_get_num_option("MESA_DISK_CACHE_DATABASE_NUM_PARTS", 50);
++   const int default_parts = 50;
++#endif
++   db->num_parts = debug_get_num_option("MESA_DISK_CACHE_DATABASE_NUM_PARTS", default_parts);
     db->cache_path = cache_path;
     db->parts = calloc(db->num_parts, sizeof(*db->parts));
-@@ -27,16 +35,12 @@ mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
+    if (!db->parts)
+@@ -27,16 +45,12 @@ mesa_cache_db_multipart_open(struct mesa_cache_db_multipart *db,
     simple_mtx_init(&db->lock, mtx_plain);
  
     return true;
@@ -1194,7 +1248,7 @@ index d6cc5ab..019916e 100644
     struct mesa_cache_db *db_part;
     bool db_opened = false;
     char *part_path = NULL;
-@@ -47,8 +51,22 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
+@@ -47,8 +61,22 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
     if (asprintf(&part_path, "%s/part%u", db->cache_path, part) == -1)
        return false;
  
@@ -1217,7 +1271,7 @@ index d6cc5ab..019916e 100644
  
     db_part = calloc(1, sizeof(*db_part));
     if (!db_part)
-@@ -69,7 +87,11 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
+@@ -69,7 +97,11 @@ mesa_cache_db_multipart_init_part_locked(struct mesa_cache_db_multipart *db,
     /* remove old pre multi-part cache */
     mesa_db_wipe_path(db->cache_path);
  
@@ -1229,7 +1283,7 @@ index d6cc5ab..019916e 100644
  
     db->parts[part] = db_part;
  
-@@ -77,7 +99,6 @@ free_path:
+@@ -77,7 +109,6 @@ free_path:
     free(part_path);
  
     return db_opened;
