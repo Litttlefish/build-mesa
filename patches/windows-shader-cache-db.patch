@@ -139,10 +139,10 @@ index 3aaa4a8..a62d71a 100644
        if (cache->type == DISK_CACHE_DATABASE)
           mesa_cache_db_multipart_close(&cache->cache_db);
 diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
-index 15b6a81..2f84f91 100644
+index 15b6a81..ee30b44 100644
 --- a/src/util/disk_cache_os.c
 +++ b/src/util/disk_cache_os.c
-@@ -81,8 +81,521 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
+@@ -81,8 +81,555 @@ disk_cache_get_function_identifier(void *ptr, blake3_hasher *ctx)
  
  #ifdef ENABLE_SHADER_CACHE
  
@@ -369,8 +369,10 @@ index 15b6a81..2f84f91 100644
 + * because it is new and not as widely tested as the POSIX path.
 + */
 +
-+/* Creates path and every missing parent directory.  Drive letters are handled,
-+ * UNC prefixes are not (they get a single CreateDirectoryW call). */
++/* Creates path and every missing parent directory.  Both drive paths
++ * ("C:\a\b") and UNC paths ("\\server\share\a\b") are handled: the drive or
++ * the "\\server\share" part is never created, it is assumed to exist.
++ */
 +static bool
 +win32_create_dir_recursive(const wchar_t *path)
 +{
@@ -380,22 +382,49 @@ index 15b6a81..2f84f91 100644
 +
 +   bool ok = true;
 +
-+   for (wchar_t *p = buf + 1; *p; p++) {
-+      if (*p != L'\\' && *p != L'/')
-+         continue;
-+      if (p[-1] == L':')
++   /* Start after the part that must not be created. */
++   size_t first = 0;
++
++   if (buf[0] && buf[1] == L':') {
++      first = 2;
++   } else if (buf[0] == L'\\' && buf[1] == L'\\') {
++      unsigned separators = 0;
++
++      for (size_t i = 2; buf[i]; i++) {
++         if (buf[i] != L'\\' && buf[i] != L'/')
++            continue;
++         if (++separators == 2) {
++            first = i + 1;
++            break;
++         }
++      }
++
++      if (separators < 2) {
++         /* Bare "\\server" or "\\server\share": nothing to create. */
++         free(buf);
++         return true;
++      }
++   }
++
++   /* Skip the separator right after the prefix, creating "C:" or the share
++    * root would fail. */
++   while (buf[first] == L'\\' || buf[first] == L'/')
++      first++;
++
++   for (size_t i = first; buf[i]; i++) {
++      if (buf[i] != L'\\' && buf[i] != L'/')
 +         continue;
 +
-+      const wchar_t saved = *p;
-+      *p = L'\0';
++      const wchar_t saved = buf[i];
++      buf[i] = L'\0';
 +
 +      if (!CreateDirectoryW(buf, NULL) && GetLastError() != ERROR_ALREADY_EXISTS) {
 +         ok = false;
-+         *p = saved;
++         buf[i] = saved;
 +         break;
 +      }
 +
-+      *p = saved;
++      buf[i] = saved;
 +   }
 +
 +   if (ok && !CreateDirectoryW(buf, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
@@ -577,8 +606,13 @@ index 15b6a81..2f84f91 100644
 +void
 +disk_cache_delete_old_cache(void)
 +{
-+   /* Recursively deleting another Mesa version's cache directory is too
-+    * aggressive here, and this backend never wrote the multi-file one. */
++   /* The multi-file layout is never written on this platform, and recursively
++    * deleting some other Mesa version's cache directory is too aggressive
++    * here.  Entries left behind by an older Mesa version (its keys never
++    * match again) are bounded by MESA_SHADER_CACHE_MAX_SIZE: they are evicted
++    * like any other entry once a part fills up.  Until then they only cost
++    * disk space.
++    */
 +}
 +
 +/* ------------------------------------------------------------------------
@@ -665,7 +699,7 @@ index 15b6a81..2f84f91 100644
  
  #else
  
-@@ -624,87 +1137,6 @@ disk_cache_evict_item(struct disk_cache *cache, char *filename)
+@@ -624,87 +1171,6 @@ disk_cache_evict_item(struct disk_cache *cache, char *filename)
        p_atomic_add(&cache->size->value, - (uint64_t)sb.st_blocks * 512);
  }
  
@@ -753,7 +787,7 @@ index 15b6a81..2f84f91 100644
  
  void *
  disk_cache_load_item(struct disk_cache *cache, char *filename, size_t *size)
-@@ -769,81 +1201,6 @@ disk_cache_get_cache_filename(struct disk_cache *cache, const cache_key key)
+@@ -769,81 +1235,6 @@ disk_cache_get_cache_filename(struct disk_cache *cache, const cache_key key)
     return filename;
  }
  
@@ -835,7 +869,7 @@ index 15b6a81..2f84f91 100644
  
  void
  disk_cache_write_item_to_disk(struct disk_cache_put_job *dc_job,
-@@ -1270,46 +1627,6 @@ disk_cache_destroy_mmap(struct disk_cache *cache)
+@@ -1270,46 +1661,6 @@ disk_cache_destroy_mmap(struct disk_cache *cache)
     munmap(cache->index_reserve, cache->index_reserve_size);
  }
  
