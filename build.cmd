@@ -322,7 +322,10 @@ meson.exe setup ^
   %MESON_CROSS% || exit /b 1
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 
-if "%MESA_ARCH%" equ "x64" (
+if "%MESA_ARCH%" equ "x64" set "avx2=1"
+if "%MESA_ARCH%" equ "x86" set "avx2=1"
+
+if "%avx2%" equ "1" (
   rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
   meson.exe setup ^
     mesa-build-%MESA_ARCH% ^
@@ -396,7 +399,7 @@ if "%GITHUB_WORKFLOW%" neq "" (
   %SZIP% a -mx=9 -mqs=on ..\mesa-zink-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
   popd
 
-  if "%MESA_ARCH%" equ "x64" (
+  if "%avx2%" equ "1" (
     mkdir archive-zink-%MESA_ARCH%-avx2
     pushd archive-zink-%MESA_ARCH%-avx2
     copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\opengl32.dll     .           || exit /b 1
