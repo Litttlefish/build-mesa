@@ -322,6 +322,34 @@ meson.exe setup ^
   %MESON_CROSS% || exit /b 1
 ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
 
+if "%MESA_ARCH%" equ "x64" (
+  rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
+  meson.exe setup ^
+    mesa-build-%MESA_ARCH% ^
+    mesa-%MESA_VERSION% ^
+    --prefix="%CD%\mesa-zink-%MESA_ARCH%-avx2" ^
+    --default-library=static ^
+    -Dbuildtype=release ^
+    -Doptimization=3 ^
+    -Db_ndebug=true ^
+    -Db_vscrt=md ^
+    -Dc_args="-wd4189 -wd4319 /Gy /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2" ^
+    -Dcpp_args="/Gy /GL /Ob3 /Zc:__cplusplus /std:c++23 /EHs-c- -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2" ^
+    -Dllvm=disabled ^
+    -Dplatforms=windows ^
+    -Dvideo-codecs= ^
+    -Dgallium-drivers=zink ^
+    -Dvulkan-drivers= ^
+    -Degl=enabled ^
+    -Dgles1=enabled ^
+    -Dgles2=enabled ^
+    -Dshader-cache=enabled ^
+    -Dc_link_args="/OPT:REF /OPT:ICF /LTCG" ^
+    -Dcpp_link_args="/OPT:REF /OPT:ICF /LTCG" ^
+    %MESON_CROSS% || exit /b 1
+  ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
+)
+
 rem *** done ***
 
 if "%GITHUB_WORKFLOW%" neq "" (
@@ -367,6 +395,20 @@ if "%GITHUB_WORKFLOW%" neq "" (
   copy /y ..\mesa-zink-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
   %SZIP% a -mx=9 -mqs=on ..\mesa-zink-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
   popd
+
+  if "%MESA_ARCH%" equ "x64" (
+    mkdir archive-zink-%MESA_ARCH%-avx2
+    pushd archive-zink-%MESA_ARCH%-avx2
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\opengl32.dll     .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libEGL.dll       .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libEGL.lib       .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libGLESv1_CM.dll .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libGLESv1_CM.lib .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\bin\libGLESv2.dll    .           || exit /b 1
+    copy /y ..\mesa-zink-%MESA_ARCH%-avx2\lib\libGLESv2.lib    .           || exit /b 1
+    %SZIP% a -mx=9 -mqs=on ..\mesa-zink-%MESA_ARCH%-avx2-%MESA_VERSION%.7z || exit /b 1
+    popd
+  )
 
   mkdir archive-dzn-%MESA_ARCH%
   pushd archive-dzn-%MESA_ARCH%
