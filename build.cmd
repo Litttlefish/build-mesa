@@ -316,6 +316,7 @@ meson.exe setup ^
   -Degl=disabled ^
   -Dgles1=disabled ^
   -Dgles2=disabled ^
+  -Dshader-cache=enabled ^
   -Dc_link_args="/OPT:REF /OPT:ICF /LTCG" ^
   -Dcpp_link_args="/OPT:REF /OPT:ICF /LTCG" ^
   %MESON_CROSS% || exit /b 1
