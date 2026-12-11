@@ -68,7 +68,7 @@ index 06b6a70..403e675 100644
     if (!path_exists)
        return NULL;
 diff --git a/src/util/disk_cache.c b/src/util/disk_cache.c
-index 3aaa4a8..aa92b0c 100644
+index 3aaa4a8..a62d71a 100644
 --- a/src/util/disk_cache.c
 +++ b/src/util/disk_cache.c
 @@ -24,18 +24,23 @@
@@ -99,27 +99,7 @@ index 3aaa4a8..aa92b0c 100644
  
  #include "util/compress.h"
  #include "util/crc32.h"
-@@ -152,8 +157,17 @@ disk_cache_type_create(const char *gpu_name,
- 
-    cache->type = cache_type;
- 
--   cache->stats.enabled = debug_get_bool_option("MESA_SHADER_CACHE_SHOW_STATS",
--                                                false);
-+   /* stderr is not visible for GUI processes on Windows, so keeping the
-+    * statistics enabled there by default costs nothing and makes
-+    * MESA_LOG_FILE useful without extra environment variables.
-+    */
-+   cache->stats.enabled =
-+      debug_get_bool_option("MESA_SHADER_CACHE_SHOW_STATS", DETECT_OS_WINDOWS);
-+
-+   if (cache->stats.enabled) {
-+      mesa_logi("disk shader cache: path = %s, type = %d\n",
-+                cache->path ? cache->path : "(none)", (int) cache->type);
-+   }
- 
-    if (!disk_cache_mmap_cache_index(local, cache))
-       goto path_fail;
-@@ -225,9 +239,16 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
+@@ -225,9 +230,16 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
     uint64_t max_size = 0;
     const char *max_size_str;
  
@@ -137,7 +117,7 @@ index 3aaa4a8..aa92b0c 100644
        cache_type = DISK_CACHE_DATABASE;
        /* Since switching the default cache to <mesa_shader_cache_db>, remove the
         * old cache folder if it hasn't been modified for more than 7 days.
-@@ -235,7 +256,7 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
+@@ -235,7 +247,7 @@ disk_cache_create(const char *gpu_name, const char *driver_id,
        if (!os_get_option("MESA_SHADER_CACHE_DIR") && !os_get_option("MESA_GLSL_CACHE_DIR") &&
            disk_cache_enabled())
           disk_cache_delete_old_cache();
@@ -146,7 +126,7 @@ index 3aaa4a8..aa92b0c 100644
        cache_type = DISK_CACHE_MULTI_FILE;
     } else {
        return NULL;
-@@ -339,8 +360,11 @@ disk_cache_destroy(struct disk_cache *cache)
+@@ -339,8 +351,11 @@ disk_cache_destroy(struct disk_cache *cache)
        if (cache->foz_ro_cache)
           disk_cache_destroy(cache->foz_ro_cache);
  
@@ -158,35 +138,6 @@ index 3aaa4a8..aa92b0c 100644
  
        if (cache->type == DISK_CACHE_DATABASE)
           mesa_cache_db_multipart_close(&cache->cache_db);
-@@ -480,6 +504,11 @@ cache_put(void *job, void *gdata, int thread_index)
- done:
-       free(filename);
-    }
-+
-+   if (unlikely(dc_job->cache->stats.enabled)) {
-+      mesa_logi("disk shader cache: put, hits = %u, misses = %u\n",
-+                dc_job->cache->stats.hits, dc_job->cache->stats.misses);
-+   }
- }
- 
- struct blob_cache_entry {
-@@ -633,6 +662,16 @@ disk_cache_get(struct disk_cache *cache, const cache_key key, size_t *size)
-          p_atomic_inc(&cache->stats.hits);
-       else
-          p_atomic_inc(&cache->stats.misses);
-+
-+      /* A process may exit without tearing the GL context down, in which case
-+       * disk_cache_destroy() never runs and the totals are never printed.
-+       * Log them periodically as well, so that MESA_SHADER_CACHE_SHOW_STATS
-+       * works without a clean shutdown.
-+       */
-+      const unsigned queries = cache->stats.hits + cache->stats.misses;
-+      if (queries && (queries % 32) == 0)
-+         mesa_logi("disk shader cache: hits = %u, misses = %u\n",
-+                   cache->stats.hits, cache->stats.misses);
-    }
- 
-    return buf;
 diff --git a/src/util/disk_cache_os.c b/src/util/disk_cache_os.c
 index 15b6a81..2f84f91 100644
 --- a/src/util/disk_cache_os.c
@@ -955,33 +906,6 @@ index 40251f3..9ae1683 100644
 -#endif
 -
  #endif /* DISK_CACHE_OS_H */
-diff --git a/src/util/log.c b/src/util/log.c
-index b594a8f..8aec271 100644
---- a/src/util/log.c
-+++ b/src/util/log.c
-@@ -142,7 +142,21 @@ mesa_log_init_once(void)
- 
-    mesa_log_file = stderr;
- 
--#if !DETECT_OS_WINDOWS
-+#if DETECT_OS_WINDOWS
-+   /* stderr is not visible for GUI applications without a console, so honour
-+    * MESA_LOG_FILE here too.  MESA_LOG_FILE_AUTO is not supported on this
-+    * platform, it would need a mkstemps() equivalent. */
-+   {
-+      const char *log_file = os_get_option("MESA_LOG_FILE");
-+      if (log_file) {
-+         FILE *fp = fopen(log_file, "w");
-+         if (fp) {
-+            mesa_log_file = fp;
-+            mesa_log_control |= MESA_LOG_CONTROL_FILE;
-+         }
-+      }
-+   }
-+#else
-    if (__normal_user()) {
-       FILE *fp = NULL;
- 
 diff --git a/src/util/mesa_cache_db.c b/src/util/mesa_cache_db.c
 index 0daac81..d4db410 100644
 --- a/src/util/mesa_cache_db.c
