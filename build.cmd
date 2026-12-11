@@ -307,7 +307,7 @@ meson.exe setup ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
   -Dc_args="-wd4189 -wd4319 /Gy /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1" ^
-  -Dcpp_args="/Gy /GL /Ob3 /Zc:__cplusplus /std:c++23 /EHsc -D_CRT_DECLARE_NONSTDC_NAMES=1" ^
+  -Dcpp_args="/Gy /GL /Ob3 /Zc:__cplusplus /std:c++23 /EHs-c- -D_CRT_DECLARE_NONSTDC_NAMES=1" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
