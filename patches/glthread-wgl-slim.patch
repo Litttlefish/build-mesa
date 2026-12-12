@@ -200,10 +200,10 @@ index 79f4705..baccc83 100644
     if (fb == NULL)
        return false;
 diff --git a/src/mesa/main/glthread.h b/src/mesa/main/glthread.h
-index c2debd7..40c6591 100644
+index c2debd7..c87b3e9 100644
 --- a/src/mesa/main/glthread.h
 +++ b/src/mesa/main/glthread.h
-@@ -32,8 +32,16 @@
+@@ -32,6 +32,20 @@
   * - the memory footprint of the queue is low, and with that comes a lower
   *   chance of experiencing CPU cache thrashing
   * but it should be high enough so that u_queue overhead remains negligible.
@@ -215,13 +215,16 @@ index c2debd7..40c6591 100644
 + * (batches * buffer size).  More capacity means fewer mid-frame stalls (less
 + * frame time jitter); a bigger buffer means fewer fence handoffs to the
 + * worker, at the cost of coarser work chunks and slightly later execution.
++ *
++ * Measured on zink: 32 batches * 8 KB (256 KB per context) is the sweet
++ * spot.  A deeper ring than upstream's 8 batches removes most of the
++ * mid-frame stalls, and keeping the batches small gets newly recorded
++ * commands to the worker sooner.  16 batches * 16 KB (same capacity, coarser
++ * granularity) measured slightly worse jitter plus extra latency.
   */
--#define MARSHAL_MAX_CMD_BUFFER_SIZE (8 * 1024)
-+#define MARSHAL_MAX_CMD_BUFFER_SIZE (16 * 1024)
+ #define MARSHAL_MAX_CMD_BUFFER_SIZE (8 * 1024)
  
- /* We need to leave 1 slot at the end to insert the END marker for unmarshal
-  * calls that look ahead to know where the batch ends.
-@@ -46,7 +54,16 @@
+@@ -46,7 +60,17 @@
   * waiting batches. There must be at least 1 slot for a waiting batch,
   * so the minimum number of batches is 3.
   */
@@ -233,9 +236,10 @@ index c2debd7..40c6591 100644
 + * which shows up as a synchronous stall in the middle of a frame.  The
 + * default of 8 is tuned for a driver that keeps up easily; a slow
 + * translation layer (zink) needs more slack, otherwise it waits on nearly
-+ * every batch.
++ * every batch.  32 batches * 8 KB keeps the granularity small and still
++ * gives 256 KB of runway per context.
 + */
-+#define MARSHAL_MAX_BATCHES 16
++#define MARSHAL_MAX_BATCHES 32
  
  /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
  #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1
