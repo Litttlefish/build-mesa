@@ -9,7 +9,7 @@ index 8e995b5..315e748 100644
 -    libgallium_wgl, libglapi_bridge
 +    libgallium_wgl, libglapi_bridge, libvulkan_util
    ],
-+  link_whole : [ libgallium_wgl ],
++  link_with : [ libgallium_wgl ],
    dependencies : [
      idep_mesautil
    ],
