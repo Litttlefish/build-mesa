@@ -42,22 +42,6 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
 )
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
-rem  Haswell level: x64 uses the x86-64-v3 level name, x86 spells the
-rem  features out because -march=x86-64-v3 is x64 only.
-set FLAVOR=%ZINK_FLAVOR%
-if "%FLAVOR%"=="" set FLAVOR=sse2
-set EXTRA_ARGS=
-if /i "%FLAVOR%"=="avx2" (
-  if /i "%ARCH%"=="x64" (
-    set EXTRA_ARGS=-Dc_args="-march=x86-64-v3" -Dcpp_args="-march=x86-64-v3"
-  ) else (
-    set EXTRA_ARGS=-Dc_args="-mavx2 -mfma -mbmi -mbmi2" -Dcpp_args="-mavx2 -mfma -mbmi -mbmi2"
-  )
-) else if /i not "%FLAVOR%"=="sse2" (
-  echo ERROR: unknown ZINK_FLAVOR "%FLAVOR%", use sse2 or avx2
-  exit /b 1
-)
-
 set SRC=mesa-%MESA_VERSION%
 set BUILD=mesa-build-mingw-%FLAVOR%-%ARCH%
 set PREFIX=%CD%\mesa-zink-mingw-%FLAVOR%-%ARCH%
@@ -128,26 +112,55 @@ rem  min-windows-version=8 selects mesa's native futex (WaitOnAddress).  With
 rem  llvm-mingw both halves of that work without extra flags: the declarations
 rem  in include\synchapi.h are unconditional, and lib\libsynchronization.a
 rem  exists for x86_64 and i686 alike.
-meson.exe setup ^
-  "%BUILD%" ^
-  "%SRC%" ^
-  --cross-file "%CROSS_FILE%" ^
-  --prefix="%PREFIX%" ^
-  --default-library=static ^
-  --buildtype=release ^
-  -Doptimization=3 ^
-  -Db_ndebug=true ^
-  -Dllvm=disabled ^
-  -Dplatforms=windows ^
-  -Dvideo-codecs= ^
-  -Dgallium-drivers=zink ^
-  -Dvulkan-drivers= ^
-  -Degl=enabled ^
-  -Dgles1=enabled ^
-  -Dgles2=enabled ^
-  -Dshader-cache=enabled ^
-  -Dmin-windows-version=8 ^
-  %EXTRA_ARGS% || exit /b 1
+if /i "%FLAVOR%"=="avx2" (
+  meson.exe setup ^
+    "%BUILD%" ^
+    "%SRC%" ^
+    --cross-file "%CROSS_FILE%" ^
+    --prefix="%PREFIX%" ^
+    --default-library=static ^
+    --buildtype=release ^
+    -Doptimization=3 ^
+    -Db_ndebug=true ^
+    -Dllvm=disabled ^
+    -Dplatforms=windows ^
+    -Dvideo-codecs= ^
+    -Dgallium-drivers=zink ^
+    -Dvulkan-drivers= ^
+    -Degl=enabled ^
+    -Dgles1=enabled ^
+    -Dgles2=enabled ^
+    -Dshader-cache=enabled ^
+    -Dc_args="-march=x86-64-v3 -std=c23 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
+    -Dcpp_args="-march=x86-64-v3 -std=c23 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
+    -Dc_link_args="-Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--no-insert-timestamp" ^
+    -Dmin-windows-version=8 || exit /b 1
+) else (
+  meson.exe setup ^
+    "%BUILD%" ^
+    "%SRC%" ^
+    --cross-file "%CROSS_FILE%" ^
+    --prefix="%PREFIX%" ^
+    --default-library=static ^
+    --buildtype=release ^
+    -Doptimization=3 ^
+    -Db_ndebug=true ^
+    -Dllvm=disabled ^
+    -Dplatforms=windows ^
+    -Dvideo-codecs= ^
+    -Dgallium-drivers=zink ^
+    -Dvulkan-drivers= ^
+    -Degl=enabled ^
+    -Dgles1=enabled ^
+    -Dgles2=enabled ^
+    -Dshader-cache=enabled ^
+    -Dc_args="-march=x86-64-v2 -std=c23 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
+    -Dcpp_args="-march=x86-64-v2 -std=c23 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
+    -Dc_link_args="-Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--no-insert-timestamp" ^
+    -Dmin-windows-version=8 || exit /b 1
+)
+
+  
 
 ninja.exe -C "%BUILD%" install || exit /b 1
 
