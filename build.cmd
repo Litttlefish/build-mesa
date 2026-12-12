@@ -51,7 +51,8 @@ if "%MESA_ARCH%" equ "x86" (
 
 set MESON_CROSS=--cross-file "%CD%\meson\meson-%MESA_ARCH%.txt"
 if "%MESA_ARCH%" equ "x86" (
-  set MESON_CROSS=%MESON_CROSS% -Dmin-windows-version=7
+  rem Windows 8+ drops the emulated futex in mesa (uses WaitOnAddress)
+  set MESON_CROSS=%MESON_CROSS% -Dmin-windows-version=8
 )
 
 set PATH=%CD%\llvm-%MESA_ARCH%\bin;%CD%\winflexbison;%PATH%
@@ -240,55 +241,55 @@ git.exe apply --directory=mesa-%MESA_VERSION% patches/dxil-hash.patch           
 mkdir mesa-%MESA_VERSION%\subprojects\llvm                                   1>nul || exit /b 1
 copy meson\meson.llvm.build mesa-%MESA_VERSION%\subprojects\llvm\meson.build 1>nul || exit /b 1
 
-rem *** llvmpipe, lavapipe ***
+@REM  rem *** llvmpipe, lavapipe ***
 
-rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
-meson.exe setup ^
-  mesa-build-%MESA_ARCH% ^
-  mesa-%MESA_VERSION% ^
-  --prefix="%CD%\mesa-llvmpipe-%MESA_ARCH%" ^
-  --default-library=static ^
-  -Dbuildtype=release ^
-  -Db_ndebug=true ^
-  -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319" ^
-  -Dllvm=enabled ^
-  -Dplatforms=windows ^
-  -Dvideo-codecs= ^
-  -Dgallium-drivers=llvmpipe ^
-  -Dvulkan-drivers=swrast ^
-  -Degl=enabled ^
-  -Dgles1=enabled ^
-  -Dgles2=enabled ^
-  %MESON_CROSS% || exit /b 1
-ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
-python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.4 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_lvp.dll --use-backslash --out mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json || exit /b 1
+@REM  rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
+@REM  meson.exe setup ^
+@REM    mesa-build-%MESA_ARCH% ^
+@REM    mesa-%MESA_VERSION% ^
+@REM    --prefix="%CD%\mesa-llvmpipe-%MESA_ARCH%" ^
+@REM    --default-library=static ^
+@REM    -Dbuildtype=release ^
+@REM    -Db_ndebug=true ^
+@REM    -Db_vscrt=md ^
+@REM    -Dc_args="-wd4189 -wd4319" ^
+@REM    -Dllvm=enabled ^
+@REM    -Dplatforms=windows ^
+@REM    -Dvideo-codecs= ^
+@REM    -Dgallium-drivers=llvmpipe ^
+@REM    -Dvulkan-drivers=swrast ^
+@REM    -Degl=enabled ^
+@REM    -Dgles1=enabled ^
+@REM    -Dgles2=enabled ^
+@REM    %MESON_CROSS% || exit /b 1
+@REM  ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
+@REM  python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.4 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_lvp.dll --use-backslash --out mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json || exit /b 1
 
-rem *** d3d12, dzn ***
+@REM  rem *** d3d12, dzn ***
 
-rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
-meson.exe setup ^
-  mesa-build-%MESA_ARCH% ^
-  mesa-%MESA_VERSION% ^
-  --prefix="%CD%\mesa-d3d12-%MESA_ARCH%" ^
-  --default-library=static ^
-  -Dbuildtype=release ^
-  -Db_ndebug=true ^
-  -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319" ^
-  -Dllvm=disabled ^
-  -Dplatforms=windows ^
-  -Dvideo-codecs=all ^
-  -Dmediafoundation-codecs=all ^
-  -Dgallium-mediafoundation=enabled ^
-  -Dgallium-drivers=d3d12 ^
-  -Dvulkan-drivers=microsoft-experimental ^
-  -Degl=enabled ^
-  -Dgles1=enabled ^
-  -Dgles2=enabled ^
-  %MESON_CROSS% || exit /b 1
-ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
-python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_dzn.dll --use-backslash --out mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json || exit /b 1
+@REM  rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
+@REM  meson.exe setup ^
+@REM    mesa-build-%MESA_ARCH% ^
+@REM    mesa-%MESA_VERSION% ^
+@REM    --prefix="%CD%\mesa-d3d12-%MESA_ARCH%" ^
+@REM    --default-library=static ^
+@REM    -Dbuildtype=release ^
+@REM    -Db_ndebug=true ^
+@REM    -Db_vscrt=md ^
+@REM    -Dc_args="-wd4189 -wd4319" ^
+@REM    -Dllvm=disabled ^
+@REM    -Dplatforms=windows ^
+@REM    -Dvideo-codecs=all ^
+@REM    -Dmediafoundation-codecs=all ^
+@REM    -Dgallium-mediafoundation=enabled ^
+@REM    -Dgallium-drivers=d3d12 ^
+@REM    -Dvulkan-drivers=microsoft-experimental ^
+@REM    -Degl=enabled ^
+@REM    -Dgles1=enabled ^
+@REM    -Dgles2=enabled ^
+@REM    %MESON_CROSS% || exit /b 1
+@REM  ninja.exe -C mesa-build-%MESA_ARCH% install || exit /b 1
+@REM  python.exe mesa-%MESA_VERSION%\src\vulkan\util\vk_icd_gen.py --api-version 1.1 --xml mesa-%MESA_VERSION%\src\vulkan\registry\vk.xml --icd-lib-path . --icd-filename vulkan_dzn.dll --use-backslash --out mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json || exit /b 1
 
 rem *** zink ***
 
@@ -357,35 +358,35 @@ rem *** done ***
 
 if "%GITHUB_WORKFLOW%" neq "" (
   mkdir archive-llvmpipe-%MESA_ARCH%
-  pushd archive-llvmpipe-%MESA_ARCH%
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
-  %SZIP% a -mx=9 -mqs=on ..\mesa-llvmpipe-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
-  popd
+  @REM  pushd archive-llvmpipe-%MESA_ARCH%
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-llvmpipe-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
+  @REM  popd
 
-  mkdir archive-lavapipe-%MESA_ARCH%
-  pushd archive-lavapipe-%MESA_ARCH%
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\vulkan_lvp.dll                  . || exit /b 1
-  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
-  %SZIP% a -mx=9 -mqs=on ..\mesa-lavapipe-%MESA_ARCH%-%MESA_VERSION%.7z      || exit /b 1
-  popd
+  @REM  mkdir archive-lavapipe-%MESA_ARCH%
+  @REM  pushd archive-lavapipe-%MESA_ARCH%
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\vulkan_lvp.dll                  . || exit /b 1
+  @REM  copy /y ..\mesa-llvmpipe-%MESA_ARCH%\bin\lvp_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-lavapipe-%MESA_ARCH%-%MESA_VERSION%.7z      || exit /b 1
+  @REM  popd
 
-  mkdir archive-d3d12-%MESA_ARCH%
-  pushd archive-d3d12-%MESA_ARCH%
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
-  %SZIP% a -mx=9 -mqs=on ..\mesa-d3d12-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
-  popd
+  @REM  mkdir archive-d3d12-%MESA_ARCH%
+  @REM  pushd archive-d3d12-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\opengl32.dll     .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libEGL.dll       .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libEGL.lib       .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv1_CM.dll .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv1_CM.lib .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\libGLESv2.dll    .           || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\lib\libGLESv2.lib    .           || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-d3d12-%MESA_ARCH%-%MESA_VERSION%.7z || exit /b 1
+  @REM  popd
 
   mkdir archive-zink-%MESA_ARCH%
   pushd archive-zink-%MESA_ARCH%
@@ -413,20 +414,20 @@ if "%GITHUB_WORKFLOW%" neq "" (
     popd
   )
 
-  mkdir archive-dzn-%MESA_ARCH%
-  pushd archive-dzn-%MESA_ARCH%
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\vulkan_dzn.dll                  . || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
-  %SZIP% a -mx=9 -mqs=on ..\mesa-dzn-%MESA_ARCH%-%MESA_VERSION%.7z        || exit /b 1
-  popd
+  @REM  mkdir archive-dzn-%MESA_ARCH%
+  @REM  pushd archive-dzn-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\vulkan_dzn.dll                  . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\dzn_icd.%TARGET_ARCH_NAME%.json . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-dzn-%MESA_ARCH%-%MESA_VERSION%.7z        || exit /b 1
+  @REM  popd
 
-  mkdir archive-mft-%MESA_ARCH%
-  pushd archive-mft-%MESA_ARCH%
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh264enchmft.dll          . || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh265enchmft.dll          . || exit /b 1
-  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msav1enchmft.dll           . || exit /b 1
-  %SZIP% a -mx=9 -mqs=on ..\mesa-mft-%MESA_ARCH%-%MESA_VERSION%.7z   || exit /b 1
-  popd
+  @REM  mkdir archive-mft-%MESA_ARCH%
+  @REM  pushd archive-mft-%MESA_ARCH%
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh264enchmft.dll          . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msh265enchmft.dll          . || exit /b 1
+  @REM  copy /y ..\mesa-d3d12-%MESA_ARCH%\bin\msav1enchmft.dll           . || exit /b 1
+  @REM  %SZIP% a -mx=9 -mqs=on ..\mesa-mft-%MESA_ARCH%-%MESA_VERSION%.7z   || exit /b 1
+  @REM  popd
 
   echo MESA_VERSION=%MESA_VERSION%>>"%GITHUB_OUTPUT%"
   echo LLVM_VERSION=%LLVM_VERSION%>>"%GITHUB_OUTPUT%"

@@ -16,6 +16,8 @@ This fork added some modification to zink:
 
 - Some tweak flags (didn't thouroughly tested though): `/Ob3`, and tries to compile with newer vulkan/c/cpp versions
 
+Also since this repo only modified zink, it's recommended to find binaries other than zink in [original repo](https://github.com/mmozeiko/build-mesa).
+
 # Download
 
 Binaries available as 7z archive in [latest release][] page. Following builds are provided:
