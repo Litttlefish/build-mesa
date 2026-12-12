@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
-index f0f543c..c8bb377 100644
+index f0f543c..20d9b86 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
 +++ b/src/gallium/frontends/wgl/stw_context.c
 @@ -28,6 +28,7 @@
@@ -20,31 +20,53 @@ index f0f543c..c8bb377 100644
  #include "hud/hud_context.h"
  
  #include "stw_gdishim.h"
-@@ -150,6 +154,56 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+@@ -150,6 +154,78 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
     return ret;
  }
  
 +/**
 + * Diagnostic helper for the glthread experiment, enabled with
-+ * MESA_GLTHREAD_DEBUG=1.  Prints the state that decides whether glthread
-+ * actually takes over, which is otherwise invisible from the outside.
++ * MESA_GLTHREAD_DEBUG=1.  javaw has no usable stderr, so write to a file in
++ * %TEMP% instead:  %TEMP%\stw-glthread.log
 + */
 +void
 +stw_glthread_log(const char *what, struct stw_context *ctx)
 +{
 +   struct gl_context *gl = ctx && ctx->st ? ctx->st->ctx : NULL;
++   char path[MAX_PATH];
++   char line[256];
++   DWORD len;
++   FILE *f;
 +
-+   if (!gl || !debug_get_bool_option("mesa_glthread_debug", false))
++   if (!debug_get_bool_option("mesa_glthread_debug", false))
 +      return;
 +
-+   fprintf(stderr,
-+           "stw-glthread: %-16s ctx=%p enabled=%d glapi_marshal=%d "
-+           "map_unsync=%d mapped_ok=%d cpus=%u\n",
-+           what, (void *) ctx, (int) gl->GLThread.enabled,
-+           gl->GLApi == gl->MarshalExec ? 1 : 0,
-+           (int) gl->screen->caps.map_unsynchronized_thread_safe,
-+           (int) gl->screen->caps.allow_mapped_buffers_during_execution,
-+           util_get_cpu_caps()->nr_cpus);
++   len = GetTempPathA(sizeof(path), path);
++   if (len == 0 || len >= sizeof(path) - 16)
++      return;
++   snprintf(path + len, sizeof(path) - len, "stw-glthread.log");
++
++   if (gl) {
++      snprintf(line, sizeof(line),
++               "%-16s ctx=%p enabled=%d glapi_marshal=%d map_unsync=%d "
++               "mapped_ok=%d cpus=%u",
++               what, (void *) ctx, (int) gl->GLThread.enabled,
++               gl->GLApi == gl->MarshalExec ? 1 : 0,
++               (int) gl->screen->caps.map_unsynchronized_thread_safe,
++               (int) gl->screen->caps.allow_mapped_buffers_during_execution,
++               util_get_cpu_caps()->nr_cpus);
++   } else {
++      snprintf(line, sizeof(line), "%-16s ctx=%p (no gl context)", what,
++               (void *) ctx);
++   }
++
++   f = fopen(path, "a");
++   if (!f)
++      return;
++   fprintf(f, "%s\n", line);
++   fclose(f);
++
++   fprintf(stderr, "stw-glthread: %s\n", line);
 +}
 +
 +/**
@@ -77,7 +99,16 @@ index f0f543c..c8bb377 100644
  /**
   * Called via DrvCreateContext(), DrvCreateLayerContext() and
   * wglCreateContextAttribsARB() to actually create a rendering context.
-@@ -257,6 +311,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -166,6 +242,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+    struct stw_context *ctx = NULL;
+    enum st_context_error ctx_err = 0;
+ 
++   stw_glthread_log("create-in", NULL);
++
+    if (!stw_dev)
+       return 0;
+ 
+@@ -257,6 +335,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
                              st_context_invalidate_state);
     }
  
@@ -86,7 +117,7 @@ index f0f543c..c8bb377 100644
     return ctx;
  
  no_st_ctx:
-@@ -299,6 +355,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+@@ -299,6 +379,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
  void
  stw_destroy_context(struct stw_context *ctx)
  {
@@ -97,9 +128,11 @@ index f0f543c..c8bb377 100644
     if (ctx->hud) {
        hud_destroy(ctx->hud, NULL);
     }
-@@ -437,6 +497,9 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -436,7 +520,11 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+       return false;
  
     old_ctx = stw_current_context();
++   stw_glthread_log("make_current-in", old_ctx);
     if (old_ctx != NULL) {
 +      /* The worker thread may still be using the old context's resources. */
 +      _mesa_glthread_finish(old_ctx->st->ctx);
@@ -107,7 +140,7 @@ index f0f543c..c8bb377 100644
        if (old_ctx == ctx) {
           if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
              /* Return if already current. */
-@@ -499,6 +562,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -499,6 +587,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
                                  fb ? fb->drawable : NULL,
                                  fbRead ? fbRead->drawable : NULL);
  
