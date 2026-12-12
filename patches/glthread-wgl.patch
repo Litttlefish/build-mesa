@@ -1,12 +1,12 @@
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
-index f0f543c..7e1b772 100644
+index f0f543c..6bc603d 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
 +++ b/src/gallium/frontends/wgl/stw_context.c
 @@ -40,6 +40,9 @@
  #include "util/compiler.h"
  #include "util/u_memory.h"
  #include "util/u_atomic.h"
-+#include "util/debug.h"
++#include "util/u_debug.h"
 +#include "util/u_cpu_detect.h"
 +#include "main/glthread.h"
  #include "hud/hud_context.h"
