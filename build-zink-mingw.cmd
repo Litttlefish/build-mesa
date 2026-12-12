@@ -23,6 +23,9 @@ set MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 
 set PATH=E:\llvm-mingw\bin;%CD%\winflexbison;%PATH%
 
+set MINGW_ROOT=%MINGW_ROOT%
+if "%MINGW_ROOT%"=="" set MINGW_ROOT=E:\llvm-mingw
+
 set ARCH=%ZINK_ARCH%
 if "%ARCH%"=="" set ARCH=x64
 if /i "%ARCH%"=="x64" (
