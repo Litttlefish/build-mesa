@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
-index f0f543c..50f254f 100644
+index f0f543c..37bd07d 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
 +++ b/src/gallium/frontends/wgl/stw_context.c
 @@ -28,6 +28,7 @@
@@ -20,7 +20,7 @@ index f0f543c..50f254f 100644
  #include "hud/hud_context.h"
  
  #include "stw_gdishim.h"
-@@ -150,6 +154,92 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+@@ -150,6 +154,99 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
     return ret;
  }
  
@@ -33,6 +33,9 @@ index f0f543c..50f254f 100644
 +                           struct util_queue_monitoring *queue_info)
 +{
 +   struct stw_context *ctx = (struct stw_context *) st->frontend_context;
++
++   /* Runs on the glthread worker; the logged tid identifies that thread. */
++   stw_glthread_log("worker", ctx);
 +
 +   if (ctx && ctx->hud)
 +      hud_add_queue_for_monitoring(ctx->hud, queue_info);
@@ -62,16 +65,20 @@ index f0f543c..50f254f 100644
 +
 +   if (gl) {
 +      snprintf(line, sizeof(line),
-+               "%-16s ctx=%p enabled=%d glapi_marshal=%d map_unsync=%d "
-+               "mapped_ok=%d cpus=%u",
-+               what, (void *) ctx, (int) gl->GLThread.enabled,
++               "%-16s tid=%lu ctx=%p enabled=%d glapi_marshal=%d map_unsync=%d "
++               "mapped_ok=%d cpus=%u batches=%u direct=%u syncs=%u",
++               what, (unsigned long) GetCurrentThreadId(), (void *) ctx,
++               (int) gl->GLThread.enabled,
 +               gl->GLApi == gl->MarshalExec ? 1 : 0,
 +               (int) gl->screen->caps.map_unsynchronized_thread_safe,
 +               (int) gl->screen->caps.allow_mapped_buffers_during_execution,
-+               util_get_cpu_caps()->nr_cpus);
++               util_get_cpu_caps()->nr_cpus,
++               gl->GLThread.stats.num_batches,
++               gl->GLThread.stats.num_direct_items,
++               gl->GLThread.stats.num_syncs);
 +   } else {
-+      snprintf(line, sizeof(line), "%-16s ctx=%p (no gl context)", what,
-+               (void *) ctx);
++      snprintf(line, sizeof(line), "%-16s tid=%lu ctx=%p (no gl context)", what,
++               (unsigned long) GetCurrentThreadId(), (void *) ctx);
 +   }
 +
 +   f = fopen(path, "a");
@@ -113,7 +120,7 @@ index f0f543c..50f254f 100644
  /**
   * Called via DrvCreateContext(), DrvCreateLayerContext() and
   * wglCreateContextAttribsARB() to actually create a rendering context.
-@@ -166,6 +256,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -166,6 +263,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
     struct stw_context *ctx = NULL;
     enum st_context_error ctx_err = 0;
  
@@ -122,7 +129,7 @@ index f0f543c..50f254f 100644
     if (!stw_dev)
        return 0;
  
-@@ -257,6 +349,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -257,6 +356,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
                              st_context_invalidate_state);
     }
  
@@ -131,7 +138,7 @@ index f0f543c..50f254f 100644
     return ctx;
  
  no_st_ctx:
-@@ -299,6 +393,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+@@ -299,6 +400,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
  void
  stw_destroy_context(struct stw_context *ctx)
  {
@@ -142,7 +149,7 @@ index f0f543c..50f254f 100644
     if (ctx->hud) {
        hud_destroy(ctx->hud, NULL);
     }
-@@ -436,7 +534,11 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -436,7 +541,11 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
        return false;
  
     old_ctx = stw_current_context();
@@ -154,7 +161,7 @@ index f0f543c..50f254f 100644
        if (old_ctx == ctx) {
           if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
              /* Return if already current. */
-@@ -499,6 +601,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -499,6 +608,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
                                  fb ? fb->drawable : NULL,
                                  fbRead ? fbRead->drawable : NULL);
  
@@ -212,7 +219,7 @@ index 26cbea2..bd69ca2 100644
     InitializeCriticalSection(&stw_dev->ctx_mutex);
     InitializeCriticalSection(&stw_dev->fb_mutex);
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index 79f4705..ee4d11a 100644
+index 79f4705..9f6e3f7 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
 @@ -26,6 +26,7 @@
@@ -260,7 +267,13 @@ index 79f4705..ee4d11a 100644
     index = (uint) iPixelFormat - 1;
     count = stw_pixelformat_get_count(hdc);
     if (index >= count)
-@@ -768,11 +783,18 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+@@ -765,14 +780,25 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+    return stw_st_swap_framebuffer_locked(ctx ? ctx->st : NULL, hdc, fb->drawable);
+ }
+ 
++/* Diagnostic: only log every 60th swap, the file would explode otherwise. */
++static unsigned swap_log_counter;
++
  BOOL APIENTRY
  DrvSwapBuffers(HDC hdc)
  {
@@ -272,7 +285,8 @@ index 79f4705..ee4d11a 100644
  
 +   /* The glthread worker must finish the frame before we swap. */
 +   cur_ctx = stw_current_context();
-+   stw_glthread_log("swap", cur_ctx);
++   if (swap_log_counter++ % 60 == 0)
++      stw_glthread_log("swap", cur_ctx);
 +   if (cur_ctx)
 +      _mesa_glthread_finish(cur_ctx->st->ctx);
 +
