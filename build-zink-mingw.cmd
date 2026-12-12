@@ -18,8 +18,8 @@ rem =====================================================================
 
 pushd "%~dp0" || exit /b 1
 
-set MESA_VERSION=26.3.1
-set MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+set MESA_VERSION=26.3.2
+set MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 
 set MINGW_ROOT=%MINGW_ROOT%
 if "%MINGW_ROOT%"=="" set MINGW_ROOT=E:\llvm-mingw
