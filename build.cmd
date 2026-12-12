@@ -1,12 +1,12 @@
 @echo off
 setlocal enabledelayedexpansion
 
-set MESA_VERSION=26.3.1
-set MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+set MESA_VERSION=26.3.2
+set MESA_SHA256=a517285df253e605b5f5cb3ed600c2b2d44540e32ce46aa118d244bec89b103d
 
-set LLVM_VERSION=23.1.5
-set LLVM_SHA256=fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e
-set LLVM_RELEASE=https://discourse.llvm.org/t/llvm-23-1-5-released/92716
+set LLVM_VERSION=23.1.7
+set LLVM_SHA256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c
+set LLVM_RELEASE=https://discourse.llvm.org/t/llvm-23-1-7-released/93040
 
 >nul find "'%LLVM_VERSION%'" meson\meson.llvm.build || (
   echo llvm version in meson.llvm.build does not match expected %LLVM_VERSION% value^^!
