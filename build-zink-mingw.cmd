@@ -77,6 +77,43 @@ python.exe -c "import packaging" 2>nul || pip.exe install packaging || exit /b 1
 python.exe -c "import mako"      2>nul || pip.exe install mako      || exit /b 1
 python.exe -c "import yaml"      2>nul || pip.exe install pyyaml    || exit /b 1
 
+
+if "%GITHUB_WORKFLOW%" neq "" (
+  if exist "%ProgramFiles%\7-Zip\7z.exe" (
+    set SZIP="%ProgramFiles%\7-Zip\7z.exe"
+  ) else (
+    where /q 7za.exe || (
+      echo ERROR: 7-Zip installation or "7za.exe" not found^^!
+      exit /b 1
+    )
+    set SZIP=7za.exe
+  )
+)
+
+where /q ninja.exe || (
+  if "%HOST_ARCH%" equ "x86" (
+    echo Sorry, ninja binary is not available on 32-bit windows anymore^^!
+    exit /b 1
+  ) else if "%HOST_ARCH%" equ "x64" (
+    curl.exe -sfLO https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip || exit /b 1
+  ) else if "%HOST_ARCH%" equ "arm64" (
+    curl.exe -sfLo ninja-win.zip https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-winarm64.zip || exit /b 1
+  )
+  tar.exe -xf ninja-win.zip || exit /b 1
+  del ninja-win.zip 1>nul 2>nul
+)
+
+if not exist winflexbison (
+  echo Downloading win_flex_bison
+  mkdir winflexbison
+  pushd winflexbison
+  rem 2.5.25 is buggy when running parallel make, see: https://github.com/lexxmark/winflexbison/issues/86
+  curl.exe -sfL -o win_flex_bison.zip https://github.com/lexxmark/winflexbison/releases/download/v2.5.24/win_flex_bison-2.5.24.zip || exit /b 1
+  tar.exe -xf win_flex_bison.zip || exit /b 1
+  del win_flex_bison.zip 1>nul 2>nul
+  popd
+)
+
 if not exist "%SRC%\NUL" call :fetch_mesa || exit /b 1
 
 rem  Source patches, compiler independent.  Re-applying to an already patched
