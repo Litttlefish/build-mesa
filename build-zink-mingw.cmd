@@ -45,6 +45,7 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
 )
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
+set FLAVOR=%ZINK_FLAVOR%
 if "%FLAVOR%"=="" set FLAVOR=sse2
 set SRC=mesa-%MESA_VERSION%
 set BUILD=mesa-build-mingw-%FLAVOR%-%ARCH%
