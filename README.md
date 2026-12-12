@@ -8,6 +8,8 @@ This fork added some modification to zink:
 
 - Windows-side shader cache database implementation (can be disabled with `MESA_SHADER_CACHE_DISABLE=1`, and read stderr logs with `MESA_SHADER_CACHE_SHOW_STATS=1`)
 
+- Windows-side glthread implementation (can be disabled with `MESA_GLTHREAD=0`)
+
 - A fix for hidden GLFW helper windows, which no longer have a swapchain
 
 - `/MD` conpilation in order to work with [this thing](https://github.com/Litttlefish/mimalloc_replace)
