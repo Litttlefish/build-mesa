@@ -1,0 +1,50 @@
+# llvm-mingw zink 实验：只手动触发，产物只作为 artifact，不参与 release。
+# 矩阵是 arch x flavor 四种组合；只出 DLL，不打包 .lib。
+# 放到 .github/workflows/ 下即可，和现有的 build-mesa.yml 互不影响。
+
+name: zink-mingw
+
+on:
+  workflow_dispatch:
+
+env:
+  # 按 https://github.com/mstorsjo/llvm-mingw/releases 的实际 tag 填
+  LLVM_MINGW_VERSION: "20250909"
+
+jobs:
+  zink-mingw:
+    runs-on: windows-2025-vs2026
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+        flavor: [sse2, avx2]
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v6
+
+      - name: download llvm-mingw
+        shell: cmd
+        run: |
+          curl -sfLo llvm-mingw.zip https://github.com/mstorsjo/llvm-mingw/releases/download/%LLVM_MINGW_VERSION%/llvm-mingw-%LLVM_MINGW_VERSION%-ucrt-x86_64.zip || exit /b 1
+          mkdir llvm-mingw || exit /b 1
+          tar -xf llvm-mingw.zip -C llvm-mingw --strip-components=1 || exit /b 1
+          dir llvm-mingw\bin\x86_64-w64-mingw32-clang.exe || exit /b 1
+          dir llvm-mingw\bin\i686-w64-mingw32-clang.exe || exit /b 1
+
+      - name: build
+        shell: cmd
+        run: |
+          set MINGW_ROOT=%cd%\llvm-mingw
+          set ZINK_ARCH=${{ matrix.arch }}
+          set ZINK_FLAVOR=${{ matrix.flavor }}
+          call build-zink-mingw.cmd
+
+      - name: upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: zink-mingw-${{ matrix.arch }}-${{ matrix.flavor }}
+          path: dist-zink-mingw-${{ matrix.flavor }}-${{ matrix.arch }}\*.dll
+          if-no-files-found: error
+          compression-level: 0

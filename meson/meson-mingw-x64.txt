@@ -1,0 +1,15 @@
+[binaries]
+c       = 'x86_64-w64-mingw32-clang'
+cpp     = 'x86_64-w64-mingw32-clang++'
+ar      = 'x86_64-w64-mingw32-ar'
+windres = 'x86_64-w64-mingw32-windres'
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'x86_64'
+cpu        = 'x86_64'
+endian     = 'little'
+
+[properties]
+# target and host are the same architecture, so meson can run its sanity checks
+skip_sanity_check = true

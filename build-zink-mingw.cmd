@@ -1,0 +1,165 @@
+@echo off
+setlocal enabledelayedexpansion
+
+rem =====================================================================
+rem  build-zink-mingw.cmd - zink-only build with llvm-mingw (experiment)
+rem
+rem  usage :  build-zink-mingw.cmd
+rem
+rem  env   :  MINGW_ROOT   llvm-mingw install root, default E:\llvm-mingw
+rem           ZINK_ARCH    x64 (default) or x86
+rem           ZINK_FLAVOR  sse2 (default) or avx2 (Haswell level)
+rem
+rem  output:  dist-zink-mingw-<flavor>-<arch>\*.dll   (dll only, no .lib)
+rem
+rem  Put this file in the build-mesa repo root, next to build.cmd and
+rem  patches\.
+rem =====================================================================
+
+pushd "%~dp0" || exit /b 1
+
+set MESA_VERSION=26.3.1
+set MESA_SHA256=4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961
+
+set MINGW_ROOT=%MINGW_ROOT%
+if "%MINGW_ROOT%"=="" set MINGW_ROOT=E:\llvm-mingw
+
+set ARCH=%ZINK_ARCH%
+if "%ARCH%"=="" set ARCH=x64
+if /i "%ARCH%"=="x64" (
+  set CROSS_FILE=meson\meson-mingw-x64.txt
+  set ARCH_CC=x86_64-w64-mingw32-clang
+) else if /i "%ARCH%"=="x86" (
+  set CROSS_FILE=meson\meson-mingw-x86.txt
+  set ARCH_CC=i686-w64-mingw32-clang
+) else (
+  echo ERROR: unknown ZINK_ARCH "%ARCH%", use x64 or x86
+  exit /b 1
+)
+
+if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
+  echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
+  exit /b 1
+)
+set PATH=%MINGW_ROOT%\bin;%PATH%
+
+rem  Haswell level: x64 uses the x86-64-v3 level name, x86 spells the
+rem  features out because -march=x86-64-v3 is x64 only.
+set FLAVOR=%ZINK_FLAVOR%
+if "%FLAVOR%"=="" set FLAVOR=sse2
+set EXTRA_ARGS=
+if /i "%FLAVOR%"=="avx2" (
+  if /i "%ARCH%"=="x64" (
+    set EXTRA_ARGS=-Dc_args="-march=x86-64-v3" -Dcpp_args="-march=x86-64-v3"
+  ) else (
+    set EXTRA_ARGS=-Dc_args="-mavx2 -mfma -mbmi -mbmi2" -Dcpp_args="-mavx2 -mfma -mbmi -mbmi2"
+  )
+) else if /i not "%FLAVOR%"=="sse2" (
+  echo ERROR: unknown ZINK_FLAVOR "%FLAVOR%", use sse2 or avx2
+  exit /b 1
+)
+
+set SRC=mesa-%MESA_VERSION%
+set BUILD=mesa-build-mingw-%FLAVOR%-%ARCH%
+set PREFIX=%CD%\mesa-zink-mingw-%FLAVOR%-%ARCH%
+set DIST=%CD%\dist-zink-mingw-%FLAVOR%-%ARCH%
+
+where /q meson.exe || pip install meson || exit /b 1
+where /q ninja.exe || (echo ERROR: ninja.exe not found & exit /b 1)
+where /q git.exe   || (echo ERROR: git.exe not found & exit /b 1)
+where /q curl.exe  || (echo ERROR: curl.exe not found & exit /b 1)
+where /q tar.exe   || (echo ERROR: tar.exe not found & exit /b 1)
+
+if not exist "%SRC%\NUL" call :fetch_mesa || exit /b 1
+
+rem  Source patches, compiler independent.  Re-applying to an already patched
+rem  tree is a no-op.
+call :apply patches\gallium-static-build.patch    || exit /b 1
+call :apply patches\zink-static-build.patch       || exit /b 1
+call :apply patches\zink-swapchain-fix.patch      || exit /b 1
+call :apply patches\windows-shader-cache-db.patch || exit /b 1
+
+rd /s /q "%BUILD%" 1>nul 2>nul
+
+rem  min-windows-version=8 selects mesa's native futex (WaitOnAddress).  With
+rem  llvm-mingw both halves of that work without extra flags: the declarations
+rem  in include\synchapi.h are unconditional, and lib\libsynchronization.a
+rem  exists for x86_64 and i686 alike.
+meson.exe setup ^
+  "%BUILD%" ^
+  "%SRC%" ^
+  --cross-file "%CROSS_FILE%" ^
+  --prefix="%PREFIX%" ^
+  --default-library=static ^
+  --buildtype=release ^
+  -Doptimization=2 ^
+  -Db_ndebug=true ^
+  -Dllvm=disabled ^
+  -Dplatforms=windows ^
+  -Dvideo-codecs= ^
+  -Dgallium-drivers=zink ^
+  -Dvulkan-drivers= ^
+  -Degl=enabled ^
+  -Dgles1=enabled ^
+  -Dgles2=enabled ^
+  -Dshader-cache=enabled ^
+  -Dmin-windows-version=8 ^
+  %EXTRA_ARGS% || exit /b 1
+
+ninja.exe -C "%BUILD%" install || exit /b 1
+
+rem  dll only: the import libraries that meson also installs are not shipped
+rem  (mingw's 32-bit ones are broken upstream anyway)
+if exist "%DIST%" rd /s /q "%DIST%" 1>nul 2>nul
+mkdir "%DIST%" || exit /b 1
+xcopy /y "%PREFIX%\bin\*.dll" "%DIST%\" >nul || exit /b 1
+
+echo.
+echo Done: "%DIST%"
+dir /b "%DIST%"
+goto :done
+
+
+:done
+popd
+endlocal
+exit /b 0
+
+rem ---------------------------------------------------------------
+rem  :fetch_mesa - download, verify and unpack the mesa tarball
+rem ---------------------------------------------------------------
+:fetch_mesa
+set TARBALL=mesa-%MESA_VERSION%.tar.xz
+if not exist "%TARBALL%" (
+  echo Downloading %TARBALL%
+  curl.exe -sfLo "%TARBALL%" "https://archive.mesa3d.org/%TARBALL%" || exit /b 1
+)
+echo Checking %TARBALL% sha256
+set HASH=
+for /f "tokens=*" %%s in ('certutil.exe -hashfile "%TARBALL%" sha256 ^| findstr /r "^[0-9a-f][0-9a-f]*$"') do set HASH=%%s
+if /i not "%HASH%"=="%MESA_SHA256%" (
+  echo ERROR: sha256 mismatch for %TARBALL%
+  exit /b 1
+)
+echo Unpacking %TARBALL%
+tar.exe -xf "%TARBALL%" || exit /b 1
+exit /b 0
+
+rem ---------------------------------------------------------------
+rem  :apply <patch> - idempotent patch application
+rem ---------------------------------------------------------------
+:apply
+set PATCH=%~1
+git.exe apply --check --directory="%SRC%" "%PATCH%" 2>nul
+if not errorlevel 1 (
+  git.exe apply --directory="%SRC%" "%PATCH%" || exit /b 1
+  echo   applied %PATCH%
+  exit /b 0
+)
+git.exe apply --reverse --check --directory="%SRC%" "%PATCH%" 2>nul
+if not errorlevel 1 (
+  echo   already applied %PATCH%
+  exit /b 0
+)
+echo ERROR: patch does not apply: %PATCH%
+exit /b 1
