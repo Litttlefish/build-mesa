@@ -64,11 +64,18 @@ set BUILD=mesa-build-mingw-%FLAVOR%-%ARCH%
 set PREFIX=%CD%\mesa-zink-mingw-%FLAVOR%-%ARCH%
 set DIST=%CD%\dist-zink-mingw-%FLAVOR%-%ARCH%
 
+where /q git.exe    || echo ERROR: "git.exe" not found    && exit /b 1
+where /q curl.exe   || echo ERROR: "curl.exe" not found   && exit /b 1
+where /q tar.exe    || echo ERROR: "tar.exe" not found    && exit /b 1
+where /q cmake.exe  || echo ERROR: "cmake.exe" not found  && exit /b 1
+where /q python.exe || echo ERROR: "python.exe" not found && exit /b 1
+where /q pip.exe    || echo ERROR: "pip.exe" not found    && exit /b 1
+
 where /q meson.exe || pip install meson || exit /b 1
-where /q ninja.exe || (echo ERROR: ninja.exe not found & exit /b 1)
-where /q git.exe   || (echo ERROR: git.exe not found & exit /b 1)
-where /q curl.exe  || (echo ERROR: curl.exe not found & exit /b 1)
-where /q tar.exe   || (echo ERROR: tar.exe not found & exit /b 1)
+
+python.exe -c "import packaging" 2>nul || pip.exe install packaging || exit /b 1
+python.exe -c "import mako"      2>nul || pip.exe install mako      || exit /b 1
+python.exe -c "import yaml"      2>nul || pip.exe install pyyaml    || exit /b 1
 
 if not exist "%SRC%\NUL" call :fetch_mesa || exit /b 1
 
