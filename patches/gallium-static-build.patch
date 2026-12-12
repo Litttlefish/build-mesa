@@ -9,7 +9,7 @@ index 8e995b5..315e748 100644
 -    libgallium_wgl, libglapi_bridge
 +    libgallium_wgl, libglapi_bridge, libvulkan_util
    ],
-+  link_with : [ libgallium_wgl ],
++  link_whole : [ libgallium_wgl ],
    dependencies : [
      idep_mesautil
    ],
@@ -37,7 +37,7 @@ index 66bb48d..c6e0436 100644
    link_with : [link_for_egl],
    link_args : [ld_args_bsymbolic, ld_args_gc_sections, link_args_for_egl],
    link_depends : [link_deps_for_egl],
-+  link_with : [libgallium_wgl],
++  link_whole : [libgallium_wgl],
    dependencies : [deps_for_egl, dep_dl, dep_libdrm, dep_clock, dep_thread, idep_mesautil],
    install : true,
    version : egl_lib_version,
