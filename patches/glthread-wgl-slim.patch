@@ -1,0 +1,222 @@
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index f0f543c..76fd6d8 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -40,6 +40,9 @@
+ #include "util/compiler.h"
+ #include "util/u_memory.h"
+ #include "util/u_atomic.h"
++#include "util/u_debug.h"
++#include "util/u_cpu_detect.h"
++#include "main/glthread.h"
+ #include "hud/hud_context.h"
+ 
+ #include "stw_gdishim.h"
+@@ -150,6 +153,45 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+    return ret;
+ }
+ 
++/**
++ * Frontend callback for Mesa's background (glthread worker) context.  The
++ * worker thread reports its command queue here so the HUD can show it.
++ */
++void
++stw_set_background_context(struct st_context *st,
++                           struct util_queue_monitoring *queue_info)
++{
++   struct stw_context *ctx = (struct stw_context *) st->frontend_context;
++
++   if (ctx && ctx->hud)
++      hud_add_queue_for_monitoring(ctx->hud, queue_info);
++}
++
++/**
++ * Enable Mesa's glthread layer for this context.
++ *
++ * glthread turns most GL calls into cheap marshalling on the application
++ * thread and executes the real work, including the gallium -> Vulkan
++ * translation, on a dedicated worker thread.  Mesa only wires this up in the
++ * DRI frontend, so do it here for WGL.
++ *
++ * The driver has to advertise PIPE_CAP_MAP_UNSYNCHRONIZED_THREAD_SAFE and
++ * allow mapping buffers during execution; zink does, and _mesa_glthread_init
++ * silently does nothing for drivers that do not.
++ */
++static void
++stw_context_maybe_enable_glthread(struct stw_context *ctx)
++{
++   if (!debug_get_bool_option("mesa_glthread", true))
++      return;
++
++   /* Same heuristic the DRI frontend uses: not worth it on small machines. */
++   if (util_get_cpu_caps()->nr_cpus < 4)
++      return;
++
++   _mesa_glthread_init(ctx->st->ctx);
++}
++
+ /**
+  * Called via DrvCreateContext(), DrvCreateLayerContext() and
+  * wglCreateContextAttribsARB() to actually create a rendering context.
+@@ -257,6 +299,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                             st_context_invalidate_state);
+    }
+ 
++   stw_context_maybe_enable_glthread(ctx);
++
+    return ctx;
+ 
+ no_st_ctx:
+@@ -299,6 +343,8 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+ void
+ stw_destroy_context(struct stw_context *ctx)
+ {
++   _mesa_glthread_finish(ctx->st->ctx);
++
+    if (ctx->hud) {
+       hud_destroy(ctx->hud, NULL);
+    }
+@@ -437,6 +483,9 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+ 
+    old_ctx = stw_current_context();
+    if (old_ctx != NULL) {
++      /* The worker thread may still be using the old context's resources. */
++      _mesa_glthread_finish(old_ctx->st->ctx);
++
+       if (old_ctx == ctx) {
+          if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
+             /* Return if already current. */
+diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
+index ab4bbd0..6f56981 100644
+--- a/src/gallium/frontends/wgl/stw_context.h
++++ b/src/gallium/frontends/wgl/stw_context.h
+@@ -37,6 +37,7 @@ struct hud_context;
+ struct stw_framebuffer;
+ struct st_context;
+ struct pipe_frontend_screen;
++struct util_queue_monitoring;
+ 
+ struct stw_context
+ {
+@@ -71,6 +72,9 @@ DHGLRC stw_get_current_context( void );
+ 
+ struct stw_context *stw_current_context(void);
+ 
++void stw_set_background_context(struct st_context *st,
++                                struct util_queue_monitoring *queue_info);
++
+ HDC stw_get_current_dc( void );
+ 
+ HDC stw_get_current_read_dc( void );
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 26cbea2..bd69ca2 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -38,6 +38,7 @@
+ #include "pipe/p_screen.h"
+ 
+ #include "stw_device.h"
++#include "stw_context.h"
+ #include "stw_winsys.h"
+ #include "stw_pixelformat.h"
+ #include "stw_gdishim.h"
+@@ -149,6 +150,11 @@ stw_init(const struct stw_winsys *stw_winsys)
+     */
+    stw_dev->fscreen->broken_invalidate = true;
+ 
++   /* glthread's worker thread calls this through the frontend screen.  DRI
++    * sets it, the WGL frontend never did, and a missing callback would be a
++    * call through a NULL pointer. */
++   stw_dev->fscreen->set_background_context = stw_set_background_context;
++
+    InitializeCriticalSection(&stw_dev->screen_mutex);
+    InitializeCriticalSection(&stw_dev->ctx_mutex);
+    InitializeCriticalSection(&stw_dev->fb_mutex);
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705..baccc83 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include <windows.h>
+ 
+@@ -311,8 +312,16 @@ struct stw_framebuffer *
+ stw_framebuffer_create(HDC hdc, HWND hWnd, const struct stw_pixelformat_info *pfi, enum stw_framebuffer_owner owner,
+                        struct pipe_frontend_screen *fscreen)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
++   /* Allocating textures for the new framebuffer must not race with the
++    * worker thread, which may still be drawing to the window this HDC
++    * belongs to.  This happens before any stw mutex is taken. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = CALLOC_STRUCT( stw_framebuffer );
+    if (fb == NULL)
+       return NULL;
+@@ -519,6 +528,7 @@ stw_framebuffer_from_hwnd(HWND hwnd)
+ BOOL APIENTRY
+ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+ {
++   struct stw_context *cur_ctx;
+    uint count;
+    uint index;
+    struct stw_framebuffer *fb;
+@@ -526,6 +536,11 @@ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+    if (!stw_dev)
+       return false;
+ 
++   /* The current context may be holding framebuffers for this HDC. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    index = (uint) iPixelFormat - 1;
+    count = stw_pixelformat_get_count(hdc);
+    if (index >= count)
+@@ -768,11 +783,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ BOOL APIENTRY
+ DrvSwapBuffers(HDC hdc)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
+    if (!stw_dev)
+       return false;
+ 
++   /* The glthread worker must finish the frame before we swap. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = stw_framebuffer_from_hdc( hdc );
+    if (fb == NULL)
+       return false;
+diff --git a/src/mesa/main/glthread.h b/src/mesa/main/glthread.h
+index c2debd7..c531bc8 100644
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -46,7 +46,15 @@
+  * waiting batches. There must be at least 1 slot for a waiting batch,
+  * so the minimum number of batches is 3.
+  */
+-#define MARSHAL_MAX_BATCHES 8
++/*
++ * Number of batches that can be in flight at once.  Every batch carries
++ * MARSHAL_MAX_CMD_BUFFER_SIZE of recorded commands, and when the ring is full
++ * the application thread has to wait for the oldest one, which shows up as a
++ * synchronous stall in the middle of a frame.  The default of 8 is tuned for
++ * a driver that keeps up easily; a slow translation layer (zink) needs more
++ * slack, otherwise it waits on nearly every batch.
++ */
++#define MARSHAL_MAX_BATCHES 32
+ 
+ /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
+ #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1
