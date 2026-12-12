@@ -1,0 +1,141 @@
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index f0f543c..7e1b772 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -40,6 +40,9 @@
+ #include "util/compiler.h"
+ #include "util/u_memory.h"
+ #include "util/u_atomic.h"
++#include "util/debug.h"
++#include "util/u_cpu_detect.h"
++#include "main/glthread.h"
+ #include "hud/hud_context.h"
+ 
+ #include "stw_gdishim.h"
+@@ -150,6 +153,31 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+    return ret;
+ }
+ 
++/**
++ * Enable Mesa's glthread layer for this context.
++ *
++ * glthread turns most GL calls into cheap marshalling on the application
++ * thread and executes the real work, including the gallium -> Vulkan
++ * translation, on a dedicated worker thread.  Mesa only wires this up in the
++ * DRI frontend, so do it here for WGL.
++ *
++ * The driver has to advertise PIPE_CAP_MAP_UNSYNCHRONIZED_THREAD_SAFE and
++ * allow mapping buffers during execution; zink does, and _mesa_glthread_init
++ * silently does nothing for drivers that do not.
++ */
++static void
++stw_context_maybe_enable_glthread(struct stw_context *ctx)
++{
++   if (!debug_get_bool_option("mesa_glthread", true))
++      return;
++
++   /* Same heuristic the DRI frontend uses: not worth it on small machines. */
++   if (util_get_cpu_caps()->nr_cpus < 4)
++      return;
++
++   _mesa_glthread_init(ctx->st->ctx);
++}
++
+ /**
+  * Called via DrvCreateContext(), DrvCreateLayerContext() and
+  * wglCreateContextAttribsARB() to actually create a rendering context.
+@@ -257,6 +285,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                             st_context_invalidate_state);
+    }
+ 
++   stw_context_maybe_enable_glthread(ctx);
++
+    return ctx;
+ 
+ no_st_ctx:
+@@ -299,6 +329,8 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+ void
+ stw_destroy_context(struct stw_context *ctx)
+ {
++   _mesa_glthread_finish(ctx->st->ctx);
++
+    if (ctx->hud) {
+       hud_destroy(ctx->hud, NULL);
+    }
+@@ -437,6 +469,9 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+ 
+    old_ctx = stw_current_context();
+    if (old_ctx != NULL) {
++      /* The worker thread may still be using the old context's resources. */
++      _mesa_glthread_finish(old_ctx->st->ctx);
++
+       if (old_ctx == ctx) {
+          if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
+             /* Return if already current. */
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705..baccc83 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include <windows.h>
+ 
+@@ -311,8 +312,16 @@ struct stw_framebuffer *
+ stw_framebuffer_create(HDC hdc, HWND hWnd, const struct stw_pixelformat_info *pfi, enum stw_framebuffer_owner owner,
+                        struct pipe_frontend_screen *fscreen)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
++   /* Allocating textures for the new framebuffer must not race with the
++    * worker thread, which may still be drawing to the window this HDC
++    * belongs to.  This happens before any stw mutex is taken. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = CALLOC_STRUCT( stw_framebuffer );
+    if (fb == NULL)
+       return NULL;
+@@ -519,6 +528,7 @@ stw_framebuffer_from_hwnd(HWND hwnd)
+ BOOL APIENTRY
+ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+ {
++   struct stw_context *cur_ctx;
+    uint count;
+    uint index;
+    struct stw_framebuffer *fb;
+@@ -526,6 +536,11 @@ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+    if (!stw_dev)
+       return false;
+ 
++   /* The current context may be holding framebuffers for this HDC. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    index = (uint) iPixelFormat - 1;
+    count = stw_pixelformat_get_count(hdc);
+    if (index >= count)
+@@ -768,11 +783,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ BOOL APIENTRY
+ DrvSwapBuffers(HDC hdc)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
+    if (!stw_dev)
+       return false;
+ 
++   /* The glthread worker must finish the frame before we swap. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = stw_framebuffer_from_hdc( hdc );
+    if (fb == NULL)
+       return false;
