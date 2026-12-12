@@ -1,18 +1,19 @@
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
-index f0f543c..76fd6d8 100644
+index f0f543c..7551091 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
 +++ b/src/gallium/frontends/wgl/stw_context.c
-@@ -40,6 +40,9 @@
+@@ -40,6 +40,10 @@
  #include "util/compiler.h"
  #include "util/u_memory.h"
  #include "util/u_atomic.h"
 +#include "util/u_debug.h"
 +#include "util/u_cpu_detect.h"
++#include "util/os_misc.h"
 +#include "main/glthread.h"
  #include "hud/hud_context.h"
  
  #include "stw_gdishim.h"
-@@ -150,6 +153,45 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+@@ -150,6 +154,55 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
     return ret;
  }
  
@@ -41,24 +42,34 @@ index f0f543c..76fd6d8 100644
 + * The driver has to advertise PIPE_CAP_MAP_UNSYNCHRONIZED_THREAD_SAFE and
 + * allow mapping buffers during execution; zink does, and _mesa_glthread_init
 + * silently does nothing for drivers that do not.
++ *
++ * Precedence matches the DRI frontend: the CPU heuristic turns it off on
++ * small machines, and MESA_GLTHREAD always wins when it is set, so it can be
++ * forced on (or off) regardless of the heuristic.
 + */
 +static void
 +stw_context_maybe_enable_glthread(struct stw_context *ctx)
 +{
-+   if (!debug_get_bool_option("mesa_glthread", true))
-+      return;
++   const struct util_cpu_caps_t *caps = util_get_cpu_caps();
++   bool enable = true;
 +
-+   /* Same heuristic the DRI frontend uses: not worth it on small machines. */
-+   if (util_get_cpu_caps()->nr_cpus < 4)
-+      return;
++   /* Small machines lose more from two threads competing for cores than
++    * they gain from the overlap, and hybrid CPUs without enough big cores
++    * are not a good fit either. */
++   if (caps->nr_cpus < 4 || (caps->nr_big_cpus && caps->nr_big_cpus < 5))
++      enable = false;
 +
-+   _mesa_glthread_init(ctx->st->ctx);
++   if (os_get_option("mesa_glthread"))
++      enable = debug_get_bool_option("mesa_glthread", false);
++
++   if (enable)
++      _mesa_glthread_init(ctx->st->ctx);
 +}
 +
  /**
   * Called via DrvCreateContext(), DrvCreateLayerContext() and
   * wglCreateContextAttribsARB() to actually create a rendering context.
-@@ -257,6 +299,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -257,6 +310,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
                              st_context_invalidate_state);
     }
  
@@ -67,25 +78,43 @@ index f0f543c..76fd6d8 100644
     return ctx;
  
  no_st_ctx:
-@@ -299,6 +343,8 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+@@ -299,6 +354,11 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
  void
  stw_destroy_context(struct stw_context *ctx)
  {
-+   _mesa_glthread_finish(ctx->st->ctx);
++   /* Contexts in the handle table are fully created, but be defensive: a
++    * half-built context has no gl_context to wait for. */
++   if (ctx->st)
++      _mesa_glthread_finish(ctx->st->ctx);
 +
     if (ctx->hud) {
        hud_destroy(ctx->hud, NULL);
     }
-@@ -437,6 +483,9 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -437,12 +497,18 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
  
     old_ctx = stw_current_context();
     if (old_ctx != NULL) {
+-      if (old_ctx == ctx) {
+-         if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
+-            /* Return if already current. */
+-            return true;
+-         }
+-      } else {
++      if (old_ctx == ctx &&
++          old_ctx->current_framebuffer == fb &&
++          old_ctx->current_read_framebuffer == fbRead) {
++         /* Return if already current.  Nothing changes, so there is nothing
++          * to synchronize with the worker thread for. */
++         return true;
++      }
++
 +      /* The worker thread may still be using the old context's resources. */
 +      _mesa_glthread_finish(old_ctx->st->ctx);
 +
-       if (old_ctx == ctx) {
-          if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
-             /* Return if already current. */
++      if (old_ctx != ctx) {
+          if (old_ctx->shared ||
+             /* Using a winsys framebuffer effectively means that there's sharing since another
+              * context might end up using the same resources. */
 diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
 index ab4bbd0..6f56981 100644
 --- a/src/gallium/frontends/wgl/stw_context.h
