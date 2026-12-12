@@ -200,23 +200,42 @@ index 79f4705..baccc83 100644
     if (fb == NULL)
        return false;
 diff --git a/src/mesa/main/glthread.h b/src/mesa/main/glthread.h
-index c2debd7..c531bc8 100644
+index c2debd7..40c6591 100644
 --- a/src/mesa/main/glthread.h
 +++ b/src/mesa/main/glthread.h
-@@ -46,7 +46,15 @@
+@@ -32,8 +32,16 @@
+  * - the memory footprint of the queue is low, and with that comes a lower
+  *   chance of experiencing CPU cache thrashing
+  * but it should be high enough so that u_queue overhead remains negligible.
++ *
++ * The default 8 KB per batch suits a driver that drains the queue quickly.
++ * zink translates every command to Vulkan, so it drains slower and the
++ * application thread ends up waiting on the ring almost every batch.
++ * Together with MARSHAL_MAX_BATCHES this sets the queue capacity
++ * (batches * buffer size).  More capacity means fewer mid-frame stalls (less
++ * frame time jitter); a bigger buffer means fewer fence handoffs to the
++ * worker, at the cost of coarser work chunks and slightly later execution.
+  */
+-#define MARSHAL_MAX_CMD_BUFFER_SIZE (8 * 1024)
++#define MARSHAL_MAX_CMD_BUFFER_SIZE (16 * 1024)
+ 
+ /* We need to leave 1 slot at the end to insert the END marker for unmarshal
+  * calls that look ahead to know where the batch ends.
+@@ -46,7 +54,16 @@
   * waiting batches. There must be at least 1 slot for a waiting batch,
   * so the minimum number of batches is 3.
   */
 -#define MARSHAL_MAX_BATCHES 8
 +/*
-+ * Number of batches that can be in flight at once.  Every batch carries
-+ * MARSHAL_MAX_CMD_BUFFER_SIZE of recorded commands, and when the ring is full
-+ * the application thread has to wait for the oldest one, which shows up as a
-+ * synchronous stall in the middle of a frame.  The default of 8 is tuned for
-+ * a driver that keeps up easily; a slow translation layer (zink) needs more
-+ * slack, otherwise it waits on nearly every batch.
++ * Number of batches that can be in flight at once.  Together with
++ * MARSHAL_MAX_CMD_BUFFER_SIZE this sets the total queue capacity; when the
++ * ring is full the application thread has to wait for the oldest batch,
++ * which shows up as a synchronous stall in the middle of a frame.  The
++ * default of 8 is tuned for a driver that keeps up easily; a slow
++ * translation layer (zink) needs more slack, otherwise it waits on nearly
++ * every batch.
 + */
-+#define MARSHAL_MAX_BATCHES 32
++#define MARSHAL_MAX_BATCHES 16
  
  /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
  #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1
