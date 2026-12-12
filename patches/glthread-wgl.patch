@@ -1,5 +1,5 @@
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
-index f0f543c..20d9b86 100644
+index f0f543c..50f254f 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
 +++ b/src/gallium/frontends/wgl/stw_context.c
 @@ -28,6 +28,7 @@
@@ -20,10 +20,24 @@ index f0f543c..20d9b86 100644
  #include "hud/hud_context.h"
  
  #include "stw_gdishim.h"
-@@ -150,6 +154,78 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+@@ -150,6 +154,92 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
     return ret;
  }
  
++/**
++ * Frontend callback for Mesa's background (glthread worker) context.  The
++ * worker thread reports its command queue here so the HUD can show it.
++ */
++void
++stw_set_background_context(struct st_context *st,
++                           struct util_queue_monitoring *queue_info)
++{
++   struct stw_context *ctx = (struct stw_context *) st->frontend_context;
++
++   if (ctx && ctx->hud)
++      hud_add_queue_for_monitoring(ctx->hud, queue_info);
++}
++
 +/**
 + * Diagnostic helper for the glthread experiment, enabled with
 + * MESA_GLTHREAD_DEBUG=1.  javaw has no usable stderr, so write to a file in
@@ -99,7 +113,7 @@ index f0f543c..20d9b86 100644
  /**
   * Called via DrvCreateContext(), DrvCreateLayerContext() and
   * wglCreateContextAttribsARB() to actually create a rendering context.
-@@ -166,6 +242,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -166,6 +256,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
     struct stw_context *ctx = NULL;
     enum st_context_error ctx_err = 0;
  
@@ -108,7 +122,7 @@ index f0f543c..20d9b86 100644
     if (!stw_dev)
        return 0;
  
-@@ -257,6 +335,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+@@ -257,6 +349,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
                              st_context_invalidate_state);
     }
  
@@ -117,7 +131,7 @@ index f0f543c..20d9b86 100644
     return ctx;
  
  no_st_ctx:
-@@ -299,6 +379,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+@@ -299,6 +393,10 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
  void
  stw_destroy_context(struct stw_context *ctx)
  {
@@ -128,7 +142,7 @@ index f0f543c..20d9b86 100644
     if (ctx->hud) {
        hud_destroy(ctx->hud, NULL);
     }
-@@ -436,7 +520,11 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -436,7 +534,11 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
        return false;
  
     old_ctx = stw_current_context();
@@ -140,7 +154,7 @@ index f0f543c..20d9b86 100644
        if (old_ctx == ctx) {
           if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
              /* Return if already current. */
-@@ -499,6 +587,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+@@ -499,6 +601,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
                                  fb ? fb->drawable : NULL,
                                  fbRead ? fbRead->drawable : NULL);
  
@@ -150,18 +164,53 @@ index f0f543c..20d9b86 100644
        release_old_framebuffers(old_fb, old_fbRead, ctx);
  
 diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
-index ab4bbd0..4183a42 100644
+index ab4bbd0..36e9f84 100644
 --- a/src/gallium/frontends/wgl/stw_context.h
 +++ b/src/gallium/frontends/wgl/stw_context.h
-@@ -71,6 +71,8 @@ DHGLRC stw_get_current_context( void );
+@@ -37,6 +37,7 @@ struct hud_context;
+ struct stw_framebuffer;
+ struct st_context;
+ struct pipe_frontend_screen;
++struct util_queue_monitoring;
+ 
+ struct stw_context
+ {
+@@ -71,6 +72,11 @@ DHGLRC stw_get_current_context( void );
  
  struct stw_context *stw_current_context(void);
  
 +void stw_glthread_log(const char *what, struct stw_context *ctx);
 +
++void stw_set_background_context(struct st_context *st,
++                                struct util_queue_monitoring *queue_info);
++
  HDC stw_get_current_dc( void );
  
  HDC stw_get_current_read_dc( void );
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 26cbea2..bd69ca2 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -38,6 +38,7 @@
+ #include "pipe/p_screen.h"
+ 
+ #include "stw_device.h"
++#include "stw_context.h"
+ #include "stw_winsys.h"
+ #include "stw_pixelformat.h"
+ #include "stw_gdishim.h"
+@@ -149,6 +150,11 @@ stw_init(const struct stw_winsys *stw_winsys)
+     */
+    stw_dev->fscreen->broken_invalidate = true;
+ 
++   /* glthread's worker thread calls this through the frontend screen.  DRI
++    * sets it, the WGL frontend never did, and a missing callback would be a
++    * call through a NULL pointer. */
++   stw_dev->fscreen->set_background_context = stw_set_background_context;
++
+    InitializeCriticalSection(&stw_dev->screen_mutex);
+    InitializeCriticalSection(&stw_dev->ctx_mutex);
+    InitializeCriticalSection(&stw_dev->fb_mutex);
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
 index 79f4705..ee4d11a 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
