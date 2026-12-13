@@ -140,6 +140,8 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 修复：加 `#elif DETECT_OS_WINDOWS` 分支，`MultiByteToWideChar` 转宽字符后调 `SetThreadDescription(GetCurrentThread(), ...)`（Win10 1607+；构建已定义 `_WIN32_WINNT=0x0A00`，mingw 头里有声明）。
 
+另外把 `util_queue_init()` 拼进去的 `<process>:` 前缀去掉：`u_queue.h` 的 `name[14]` 是为 Linux 15 字节 comm 限制设计的（13 字符 + 2 位线程号），进程名过长时会被截断——例如 `gdrv` 队列在 javaw 下会拼成 `javaw.ex:gdrv0`。`SetThreadDescription` 没有长度限制，所以 Windows 分支取最后一个 `:` 之后的部分，最终名字是干净的 `gdrv0`、`gl0`、`zfq0`、`zcfq0`…。
+
 ---
 
 ## 09-wgl-no-error-attribute.patch

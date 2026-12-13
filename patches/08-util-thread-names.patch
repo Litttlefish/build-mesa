@@ -1,13 +1,23 @@
 diff --git a/src/util/u_thread.c b/src/util/u_thread.c
-index d1cf085..5274ad4 100644
+index d1cf085..d9684fe 100644
 --- a/src/util/u_thread.c
 +++ b/src/util/u_thread.c
-@@ -117,8 +117,16 @@ void u_thread_setname( const char *name )
+@@ -117,8 +117,26 @@ void u_thread_setname( const char *name )
  #else
  #warning Not sure how to call pthread_setname_np
  #endif
 -#endif
 +#elif DETECT_OS_WINDOWS
++   /* On Linux the thread name is limited to 15 bytes, so util_queue_init()
++    * prefixes it with a possibly truncated "<process>:" (e.g. the queue name
++    * becomes "javaw.ex:gdrv" for the "gdrv" queue).  SetThreadDescription()
++    * has no such limit and the process prefix only hides the useful part,
++    * so drop it and expose just the queue name + thread index ("gdrv0"). */
++   const char *colon = strrchr(name, ':');
++
++   if (colon)
++      name = colon + 1;
++
 +   /* Windows 10 1607+ exposes the thread description through
 +    * SetThreadDescription(); it is what the debuggers and ETW show. */
 +   WCHAR wname[64];
