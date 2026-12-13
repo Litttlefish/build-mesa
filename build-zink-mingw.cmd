@@ -110,7 +110,8 @@ call :apply patches\gallium-static-build.patch    || exit /b 1
 call :apply patches\zink-static-build.patch       || exit /b 1
 call :apply patches\zink-swapchain-fix.patch      || exit /b 1
 call :apply patches\windows-shader-cache-db.patch || exit /b 1
-call :apply patches\glthread-wgl-slim.patch || exit /b 1
+call :apply patches\01-glthread-wgl.patch || exit /b 1
+call :apply patches\02-stw-no-error.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 

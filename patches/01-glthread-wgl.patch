@@ -1,0 +1,274 @@
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index f0f543c..7551091 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -40,6 +40,10 @@
+ #include "util/compiler.h"
+ #include "util/u_memory.h"
+ #include "util/u_atomic.h"
++#include "util/u_debug.h"
++#include "util/u_cpu_detect.h"
++#include "util/os_misc.h"
++#include "main/glthread.h"
+ #include "hud/hud_context.h"
+ 
+ #include "stw_gdishim.h"
+@@ -150,6 +154,55 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+    return ret;
+ }
+ 
++/**
++ * Frontend callback for Mesa's background (glthread worker) context.  The
++ * worker thread reports its command queue here so the HUD can show it.
++ */
++void
++stw_set_background_context(struct st_context *st,
++                           struct util_queue_monitoring *queue_info)
++{
++   struct stw_context *ctx = (struct stw_context *) st->frontend_context;
++
++   if (ctx && ctx->hud)
++      hud_add_queue_for_monitoring(ctx->hud, queue_info);
++}
++
++/**
++ * Enable Mesa's glthread layer for this context.
++ *
++ * glthread turns most GL calls into cheap marshalling on the application
++ * thread and executes the real work, including the gallium -> Vulkan
++ * translation, on a dedicated worker thread.  Mesa only wires this up in the
++ * DRI frontend, so do it here for WGL.
++ *
++ * The driver has to advertise PIPE_CAP_MAP_UNSYNCHRONIZED_THREAD_SAFE and
++ * allow mapping buffers during execution; zink does, and _mesa_glthread_init
++ * silently does nothing for drivers that do not.
++ *
++ * Precedence matches the DRI frontend: the CPU heuristic turns it off on
++ * small machines, and MESA_GLTHREAD always wins when it is set, so it can be
++ * forced on (or off) regardless of the heuristic.
++ */
++static void
++stw_context_maybe_enable_glthread(struct stw_context *ctx)
++{
++   const struct util_cpu_caps_t *caps = util_get_cpu_caps();
++   bool enable = true;
++
++   /* Small machines lose more from two threads competing for cores than
++    * they gain from the overlap, and hybrid CPUs without enough big cores
++    * are not a good fit either. */
++   if (caps->nr_cpus < 4 || (caps->nr_big_cpus && caps->nr_big_cpus < 5))
++      enable = false;
++
++   if (os_get_option("mesa_glthread"))
++      enable = debug_get_bool_option("mesa_glthread", false);
++
++   if (enable)
++      _mesa_glthread_init(ctx->st->ctx);
++}
++
+ /**
+  * Called via DrvCreateContext(), DrvCreateLayerContext() and
+  * wglCreateContextAttribsARB() to actually create a rendering context.
+@@ -257,6 +310,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                             st_context_invalidate_state);
+    }
+ 
++   stw_context_maybe_enable_glthread(ctx);
++
+    return ctx;
+ 
+ no_st_ctx:
+@@ -299,6 +354,11 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+ void
+ stw_destroy_context(struct stw_context *ctx)
+ {
++   /* Contexts in the handle table are fully created, but be defensive: a
++    * half-built context has no gl_context to wait for. */
++   if (ctx->st)
++      _mesa_glthread_finish(ctx->st->ctx);
++
+    if (ctx->hud) {
+       hud_destroy(ctx->hud, NULL);
+    }
+@@ -437,12 +497,18 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+ 
+    old_ctx = stw_current_context();
+    if (old_ctx != NULL) {
+-      if (old_ctx == ctx) {
+-         if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
+-            /* Return if already current. */
+-            return true;
+-         }
+-      } else {
++      if (old_ctx == ctx &&
++          old_ctx->current_framebuffer == fb &&
++          old_ctx->current_read_framebuffer == fbRead) {
++         /* Return if already current.  Nothing changes, so there is nothing
++          * to synchronize with the worker thread for. */
++         return true;
++      }
++
++      /* The worker thread may still be using the old context's resources. */
++      _mesa_glthread_finish(old_ctx->st->ctx);
++
++      if (old_ctx != ctx) {
+          if (old_ctx->shared ||
+             /* Using a winsys framebuffer effectively means that there's sharing since another
+              * context might end up using the same resources. */
+diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
+index ab4bbd0..6f56981 100644
+--- a/src/gallium/frontends/wgl/stw_context.h
++++ b/src/gallium/frontends/wgl/stw_context.h
+@@ -37,6 +37,7 @@ struct hud_context;
+ struct stw_framebuffer;
+ struct st_context;
+ struct pipe_frontend_screen;
++struct util_queue_monitoring;
+ 
+ struct stw_context
+ {
+@@ -71,6 +72,9 @@ DHGLRC stw_get_current_context( void );
+ 
+ struct stw_context *stw_current_context(void);
+ 
++void stw_set_background_context(struct st_context *st,
++                                struct util_queue_monitoring *queue_info);
++
+ HDC stw_get_current_dc( void );
+ 
+ HDC stw_get_current_read_dc( void );
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 26cbea2..bd69ca2 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -38,6 +38,7 @@
+ #include "pipe/p_screen.h"
+ 
+ #include "stw_device.h"
++#include "stw_context.h"
+ #include "stw_winsys.h"
+ #include "stw_pixelformat.h"
+ #include "stw_gdishim.h"
+@@ -149,6 +150,11 @@ stw_init(const struct stw_winsys *stw_winsys)
+     */
+    stw_dev->fscreen->broken_invalidate = true;
+ 
++   /* glthread's worker thread calls this through the frontend screen.  DRI
++    * sets it, the WGL frontend never did, and a missing callback would be a
++    * call through a NULL pointer. */
++   stw_dev->fscreen->set_background_context = stw_set_background_context;
++
+    InitializeCriticalSection(&stw_dev->screen_mutex);
+    InitializeCriticalSection(&stw_dev->ctx_mutex);
+    InitializeCriticalSection(&stw_dev->fb_mutex);
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705..baccc83 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include <windows.h>
+ 
+@@ -311,8 +312,16 @@ struct stw_framebuffer *
+ stw_framebuffer_create(HDC hdc, HWND hWnd, const struct stw_pixelformat_info *pfi, enum stw_framebuffer_owner owner,
+                        struct pipe_frontend_screen *fscreen)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
++   /* Allocating textures for the new framebuffer must not race with the
++    * worker thread, which may still be drawing to the window this HDC
++    * belongs to.  This happens before any stw mutex is taken. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = CALLOC_STRUCT( stw_framebuffer );
+    if (fb == NULL)
+       return NULL;
+@@ -519,6 +528,7 @@ stw_framebuffer_from_hwnd(HWND hwnd)
+ BOOL APIENTRY
+ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+ {
++   struct stw_context *cur_ctx;
+    uint count;
+    uint index;
+    struct stw_framebuffer *fb;
+@@ -526,6 +536,11 @@ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+    if (!stw_dev)
+       return false;
+ 
++   /* The current context may be holding framebuffers for this HDC. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    index = (uint) iPixelFormat - 1;
+    count = stw_pixelformat_get_count(hdc);
+    if (index >= count)
+@@ -768,11 +783,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ BOOL APIENTRY
+ DrvSwapBuffers(HDC hdc)
+ {
++   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
+    if (!stw_dev)
+       return false;
+ 
++   /* The glthread worker must finish the frame before we swap. */
++   cur_ctx = stw_current_context();
++   if (cur_ctx)
++      _mesa_glthread_finish(cur_ctx->st->ctx);
++
+    fb = stw_framebuffer_from_hdc( hdc );
+    if (fb == NULL)
+       return false;
+diff --git a/src/mesa/main/glthread.h b/src/mesa/main/glthread.h
+index c2debd7..c87b3e9 100644
+--- a/src/mesa/main/glthread.h
++++ b/src/mesa/main/glthread.h
+@@ -32,6 +32,20 @@
+  * - the memory footprint of the queue is low, and with that comes a lower
+  *   chance of experiencing CPU cache thrashing
+  * but it should be high enough so that u_queue overhead remains negligible.
++ *
++ * The default 8 KB per batch suits a driver that drains the queue quickly.
++ * zink translates every command to Vulkan, so it drains slower and the
++ * application thread ends up waiting on the ring almost every batch.
++ * Together with MARSHAL_MAX_BATCHES this sets the queue capacity
++ * (batches * buffer size).  More capacity means fewer mid-frame stalls (less
++ * frame time jitter); a bigger buffer means fewer fence handoffs to the
++ * worker, at the cost of coarser work chunks and slightly later execution.
++ *
++ * Measured on zink: 32 batches * 8 KB (256 KB per context) is the sweet
++ * spot.  A deeper ring than upstream's 8 batches removes most of the
++ * mid-frame stalls, and keeping the batches small gets newly recorded
++ * commands to the worker sooner.  16 batches * 16 KB (same capacity, coarser
++ * granularity) measured slightly worse jitter plus extra latency.
+  */
+ #define MARSHAL_MAX_CMD_BUFFER_SIZE (8 * 1024)
+ 
+@@ -46,7 +60,17 @@
+  * waiting batches. There must be at least 1 slot for a waiting batch,
+  * so the minimum number of batches is 3.
+  */
+-#define MARSHAL_MAX_BATCHES 8
++/*
++ * Number of batches that can be in flight at once.  Together with
++ * MARSHAL_MAX_CMD_BUFFER_SIZE this sets the total queue capacity; when the
++ * ring is full the application thread has to wait for the oldest batch,
++ * which shows up as a synchronous stall in the middle of a frame.  The
++ * default of 8 is tuned for a driver that keeps up easily; a slow
++ * translation layer (zink) needs more slack, otherwise it waits on nearly
++ * every batch.  32 batches * 8 KB keeps the granularity small and still
++ * gives 256 KB of runway per context.
++ */
++#define MARSHAL_MAX_BATCHES 32
+ 
+ /* Special value for glEnableClientState(GL_PRIMITIVE_RESTART_NV). */
+ #define VERT_ATTRIB_PRIMITIVE_RESTART_NV -1
