@@ -1,24 +1,27 @@
 diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
-index 400590c..f282671 100644
+index 400590c..45338cc 100644
 --- a/src/gallium/drivers/zink/zink_context.c
 +++ b/src/gallium/drivers/zink/zink_context.c
-@@ -353,6 +353,11 @@ zink_set_context_param(struct pipe_context *pctx, enum pipe_context_param param,
+@@ -353,6 +353,14 @@ zink_set_context_param(struct pipe_context *pctx, enum pipe_context_param param,
           util_thread_sched_apply_policy(screen->flush_queue.threads[0],
                                          UTIL_THREAD_DRIVER_SUBMIT, value, NULL);
        break;
-+   case PIPE_CONTEXT_PARAM_SWAP_INTERVAL:
-+      /* wglSwapIntervalEXT() reached us; repick the present mode for every
-+       * swapchain this screen knows about. */
-+      zink_kopper_set_swap_interval_all(screen, (int) value);
++   case PIPE_CONTEXT_PARAM_SWAP_INTERVAL: {
++      /* wglSwapIntervalEXT() reached us.  -1 (adaptive vsync) arrives as
++       * UINT_MAX because the pipe parameter is unsigned. */
++      int interval = (int) value;
++
++      zink_kopper_set_swap_interval_all(screen, interval);
 +      break;
++   }
     default:
        break;
     }
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..6cdca0d 100644
+index 64cafb7..79a974d 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -34,8 +34,22 @@ static void
+@@ -34,8 +34,33 @@ static void
  zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
  {
  #if DETECT_OS_WINDOWS
@@ -29,7 +32,18 @@ index 64cafb7..6cdca0d 100644
 +     * entirely.  The WGL frontend forwards the requested interval here
 +     * through PIPE_CONTEXT_PARAM_SWAP_INTERVAL, and the value recorded in
 +     * kopper_loader_info covers the initial swapchain. */
-+    if (interval == 0) {
++    if (interval < 0) {
++       /* Adaptive vsync (WGL_EXT_swap_control_tear): synchronize to vblank
++        * while frames are on time, tear instead of blocking when one is
++        * late.  VK_PRESENT_MODE_FIFO_RELAXED_KHR is exactly this, but it is
++        * optional, so fall back to IMMEDIATE (never block, may tear). */
++       if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_FIFO_RELAXED_KHR))
++          cdt->present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
++       else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
++          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++       else
++          cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
++    } else if (interval == 0) {
 +       if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
 +          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
 +       else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_MAILBOX_KHR))
@@ -43,11 +57,10 @@ index 64cafb7..6cdca0d 100644
  #else
     assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
     if (interval == 0) {
-@@ -1295,6 +1309,26 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
+@@ -1295,6 +1320,25 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
     }
  }
  
-+int
 +void
 +zink_kopper_set_swap_interval_all(struct zink_screen *screen, int interval)
 +{
@@ -84,11 +97,25 @@ index 95fbcf9..d070a75 100644
  int
  zink_kopper_query_buffer_age(struct pipe_context *pctx, struct pipe_resource *pres);
  void
+diff --git a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+index 3d0e36c..b23189e 100644
+--- a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
++++ b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+@@ -48,7 +48,8 @@ static const char *stw_extension_string =
+    "WGL_EXT_create_context_es_profile "
+    "WGL_EXT_create_context_es2_profile "
+    "WGL_EXT_extensions_string "
+-   "WGL_EXT_swap_control";
++   "WGL_EXT_swap_control"
++   "WGL_EXT_swap_control_tear";
+ 
+ 
+ WINGDIAPI const char * APIENTRY
 diff --git a/src/gallium/frontends/wgl/stw_ext_swapinterval.c b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-index 87a620a..73e7565 100644
+index 87a620a..639dcb5 100644
 --- a/src/gallium/frontends/wgl/stw_ext_swapinterval.c
 +++ b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-@@ -32,14 +32,18 @@
+@@ -32,24 +32,46 @@
  
  #include <GL/gl.h>
  #include <GL/wglext.h>
@@ -110,14 +137,22 @@ index 87a620a..73e7565 100644
   */
  WINGDIAPI BOOL APIENTRY
  wglSwapIntervalEXT(int interval)
-@@ -50,6 +54,20 @@ wglSwapIntervalEXT(int interval)
+ {
+-   if (interval < 0) {
++   /* -1 means adaptive vsync (WGL_EXT_swap_control_tear): sync to vblank
++    * while on time, tear when a frame is late.  Anything below that is
++    * invalid. */
++   if (interval < -1) {
+       SetLastError(ERROR_INVALID_DATA);
+       return false;
     }
     if (stw_dev && !os_get_option("WGL_SWAP_INTERVAL")) {
        stw_dev->swap_interval = interval;
 +
 +      /* Tell the driver so that it can repick the present mode.  Without a
 +       * current context the value is still picked up when the drawable's
-+       * first swapchain is created. */
++       * first swapchain is created.  -1 reaches the driver as UINT_MAX and
++       * is cast back to int there. */
 +      if (stw_dev->zink) {
 +         struct stw_context *ctx = stw_current_context();
 +
@@ -148,18 +183,20 @@ index 79f4705..425d536 100644
     }
  
 diff --git a/src/gallium/include/pipe/p_defines.h b/src/gallium/include/pipe/p_defines.h
-index 51aaa66..89d33a5 100644
+index 51aaa66..2e2cf82 100644
 --- a/src/gallium/include/pipe/p_defines.h
 +++ b/src/gallium/include/pipe/p_defines.h
-@@ -1284,6 +1284,13 @@ enum pipe_context_param
+@@ -1284,6 +1284,15 @@ enum pipe_context_param
      * default to c = 0.
      */
     PIPE_CONTEXT_PARAM_MAG_SWITCHOVER_HALF,
 +
 +   /* The swap interval requested by the frontend (wglSwapIntervalEXT and
 +    * friends).  Value 0 means "present as fast as possible", value > 0 means
-+    * "synchronize presentation to vblank".  Drivers that select a present
-+    * mode can use this to honor the application's request.
++    * "synchronize presentation to vblank", and -1 (which arrives as UINT_MAX
++    * because the parameter is unsigned) requests adaptive vsync: sync while
++    * frames are on time, tear instead of blocking when one is late.
++    * Drivers that select a present mode can use this to honor the request.
 +    */
 +   PIPE_CONTEXT_PARAM_SWAP_INTERVAL,
  };

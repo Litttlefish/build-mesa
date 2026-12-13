@@ -1,0 +1,22 @@
+diff --git a/src/util/u_thread.c b/src/util/u_thread.c
+index d1cf085..5274ad4 100644
+--- a/src/util/u_thread.c
++++ b/src/util/u_thread.c
+@@ -117,8 +117,16 @@ void u_thread_setname( const char *name )
+ #else
+ #warning Not sure how to call pthread_setname_np
+ #endif
+-#endif
++#elif DETECT_OS_WINDOWS
++   /* Windows 10 1607+ exposes the thread description through
++    * SetThreadDescription(); it is what the debuggers and ETW show. */
++   WCHAR wname[64];
++
++   if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, ARRAY_SIZE(wname)))
++      SetThreadDescription(GetCurrentThread(), wname);
++#else
+    (void)name;
++#endif
+ }
+ 
+ bool
