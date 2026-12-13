@@ -1,28 +1,25 @@
 diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
-index 884444d..73617fd 100644
+index 884444d..b087d97 100644
 --- a/src/gallium/drivers/zink/zink_context.c
 +++ b/src/gallium/drivers/zink/zink_context.c
-@@ -797,6 +797,14 @@ update_descriptor_state_sampler(struct zink_context *ctx, mesa_shader_stage shad
+@@ -797,6 +797,20 @@ update_descriptor_state_sampler(struct zink_context *ctx, mesa_shader_stage shad
              ctx->di.db.tbos[shader][slot].address = res->obj->bda + ctx->sampler_views[shader][slot]->u.buf.offset;
              ctx->di.db.tbos[shader][slot].range = zink_sampler_view(ctx->sampler_views[shader][slot])->tbo_size;
              ctx->di.db.tbos[shader][slot].format = zink_get_format(screen, ctx->sampler_views[shader][slot]->format);
-+            if (debug_get_bool_option("ZINK_DB_TBO_DEBUG", false))
-+               mesa_loge("ZINK_DB_TBO bind: stage=%u slot=%u buf_size=%u bda=0x%llx view_off=%u tbo_size=%u fmt=%s range=%llu",
-+                         (unsigned)shader, slot, res->base.b.width0,
-+                         (unsigned long long)res->obj->bda,
-+                         ctx->sampler_views[shader][slot]->u.buf.offset,
-+                         zink_sampler_view(ctx->sampler_views[shader][slot])->tbo_size,
-+                         util_format_short_name(ctx->sampler_views[shader][slot]->format),
-+                         (unsigned long long)ctx->di.db.tbos[shader][slot].range);
++            if (debug_get_bool_option("ZINK_DB_TBO_DEBUG", false)) {
++               static unsigned dbg_printed;
++               if (dbg_printed < 64) {
++                  dbg_printed++;
++                  mesa_loge("ZINK_DB_TBO bind: stage=%u slot=%u buf_size=%u bda=0x%llx view_off=%u tbo_size=%u fmt=%s range=%llu%s",
++                            (unsigned)shader, slot, res->base.b.width0,
++                            (unsigned long long)res->obj->bda,
++                            ctx->sampler_views[shader][slot]->u.buf.offset,
++                            zink_sampler_view(ctx->sampler_views[shader][slot])->tbo_size,
++                            util_format_short_name(ctx->sampler_views[shader][slot]->format),
++                            (unsigned long long)ctx->di.db.tbos[shader][slot].range,
++                            dbg_printed == 64 ? " (suppressing further output)" : "");
++               }
++            }
           } else {
              struct zink_buffer_view *bv = get_bufferview_for_binding(ctx, shader, type, slot);
              ctx->di.t.tbos[shader][slot] = bv->buffer_view;
-@@ -824,6 +832,8 @@ update_descriptor_state_sampler(struct zink_context *ctx, mesa_shader_stage shad
-       if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
-          ctx->di.db.tbos[shader][slot].address = 0;
-          ctx->di.db.tbos[shader][slot].range = VK_WHOLE_SIZE;
-+         if (debug_get_bool_option("ZINK_DB_TBO_DEBUG", false))
-+            mesa_loge("ZINK_DB_TBO unbound: stage=%u slot=%u", (unsigned)shader, slot);
-       } else {
-          ctx->di.t.tbos[shader][slot] = VK_NULL_HANDLE;
-       }

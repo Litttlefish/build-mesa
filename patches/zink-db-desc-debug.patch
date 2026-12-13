@@ -1,0 +1,64 @@
+diff --git a/src/gallium/drivers/zink/zink_descriptors.c b/src/gallium/drivers/zink/zink_descriptors.c
+index 1b0f20f..127ec9d 100644
+--- a/src/gallium/drivers/zink/zink_descriptors.c
++++ b/src/gallium/drivers/zink/zink_descriptors.c
+@@ -35,6 +35,7 @@
+ 
+ #define XXH_INLINE_ALL
+ #include "util/xxhash.h"
++#include "util/u_debug.h"
+ 
+ static VkDescriptorSetLayout
+ descriptor_layout_create(struct zink_screen *screen, enum zink_descriptor_type t, VkDescriptorSetLayoutBinding *bindings, unsigned num_bindings)
+@@ -450,6 +451,15 @@ init_program_db(struct zink_screen *screen, struct zink_program *pg, enum zink_d
+    for (unsigned i = 0; i < num_bindings; i++) {
+       VKSCR(GetDescriptorSetLayoutBindingOffsetEXT)(screen->dev, dsl, bindings[i].binding, &val);
+       pg->dd.db_offset[type][i] = val;
++      if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false)) {
++         static unsigned dbg_layout_printed;
++         if (dbg_layout_printed < 64) {
++            dbg_layout_printed++;
++            mesa_loge("ZINK_DB_DESC layout: type=%u i=%u binding=%u vktype=%u off=%u db_total=%u",
++                      type, i, bindings[i].binding, bindings[i].descriptorType,
++                      (unsigned)val, (unsigned)pg->dd.db_size[type]);
++         }
++      }
+    }
+ }
+ 
+@@ -1217,6 +1227,21 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
+          for (unsigned i = 0; i < key->num_bindings; i++) {
+             info.type = key->bindings[i].descriptorType;
+             uint64_t desc_offset = offset + pg->dd.db_offset[type][i];
++            if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false) &&
++                key->bindings[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER &&
++                pg->dd.db_template[type]) {
++               static unsigned dbg_tbo_printed;
++               const struct zink_descriptor_template *tpl = &pg->dd.db_template[type][i];
++               if (tpl && dbg_tbo_printed < 32) {
++                  VkDescriptorAddressInfoEXT *ai = (void *)(((uint8_t *)ctx) + tpl->offset);
++                  dbg_tbo_printed++;
++                  mesa_loge("ZINK_DB_DESC tbo: type=%u i=%u layout_off=%u desc_off=%u tpl_off=%u stride=%u db_size=%u ai_addr=0x%llx ai_range=%llu ai_fmt=%u ai_sType=%u",
++                            type, i, (unsigned)pg->dd.db_offset[type][i], (unsigned)desc_offset,
++                            (unsigned)tpl->offset, tpl->stride, tpl->db_size,
++                            (unsigned long long)ai->address, (unsigned long long)ai->range,
++                            (unsigned)ai->format, (unsigned)ai->sType);
++               }
++            }
+             if (screen->info.db_props.combinedImageSamplerDescriptorSingleArray ||
+                 key->bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+                 key->bindings[i].descriptorCount == 1) {
+@@ -1250,6 +1275,13 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
+          }
+          bs->dd.cur_db_offset[type] = bs->dd.db_offset;
+          bs->dd.db_offset += pg->dd.db_size[type];
++         if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false)) {
++            static unsigned dbg_write_printed;
++            if (dbg_write_printed < 32) {
++               dbg_write_printed++;
++               mesa_loge("ZINK_DB_DESC state: type=%u num_bindings=%u db_size=%u", type, key->num_bindings, (unsigned)pg->dd.db_size[type]);
++            }
++         }
+       }
+       /* templates are indexed by the set id, so increment type by 1
+          * (this is effectively an optimization of indirecting through screen->desc_set_id)
