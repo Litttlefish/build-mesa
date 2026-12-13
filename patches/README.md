@@ -1,10 +1,10 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建，共七个补丁。
+面向 `build-mesa` 这类 Windows 静态 zink 构建，共九个补丁。
 
 - `01`、`02` 是 zink 性能/功能补丁，**必须按顺序应用**（`02` 依赖 `01` 引入的 include）；
 - `03`–`06` 是相互独立的缺陷修复，不依赖前两个，可任意顺序应用；
-- `07` 依赖 `01`（改同一个文件但不同区域），须在 `01` 之后应用。
+- `07` 依赖 `01`（改同一个文件但不同区域），须在 `01` 之后应用；`09` 依赖 `01`/`02`/`07`（共用 `stw_context.c` 与扩展字符串），须排在它们之后；`08` 独立。
 
 ```bat
 cd mesa-26.3.x
@@ -15,6 +15,8 @@ git -C . apply -p1 <path>\04-util-barrier-serial.patch
 git -C . apply -p1 <path>\05-util-futex-timeout.patch
 git -C . apply -p1 <path>\06-zink-cache-key-build-id.patch
 git -C . apply -p1 <path>\07-zink-vblank-present.patch
+git -C . apply -p1 <path>\08-util-thread-names.patch
+git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 ```
 
 `02` 依赖 `01`：它复用了 `01` 已经在 `stw_context.c` 里引入的 `util/u_debug.h`。单独应用 `02` 会因为 `debug_get_bool_option` 未声明而编译失败。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
@@ -122,11 +124,33 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 1. 新增 `PIPE_CONTEXT_PARAM_SWAP_INTERVAL`；`wglSwapIntervalEXT()` 除记录 `stw_dev->swap_interval` 外，经当前上下文的 `pipe_context::set_context_param` 把值转发给驱动；
 2. zink 侧 `zink_kopper_set_swap_interval_all()` 遍历 `screen->dts`，对每个 displaytarget 重算 present mode；已有交换链由 `zink_kopper_present()` 末尾的 `present_mode != scci.presentMode` 检查自动重建；
-3. Windows 的映射与其它平台一致：`interval == 0` → IMMEDIATE（不可用则 MAILBOX，再退 FIFO）；`interval > 0` → FIFO；
+3. Windows 的映射与其它平台一致：`interval == 0` → IMMEDIATE（不可用则 MAILBOX，再退 FIFO）；`interval > 0` → FIFO；**`interval == -1`（adaptive vsync，`WGL_EXT_swap_control_tear`）→ `FIFO_RELAXED`**（不可用则 IMMEDIATE），并在扩展字符串里 advertise `WGL_EXT_swap_control_tear`；
 4. `stw_framebuffer_swap_locked()` 对 zink 不再调用 `wait_swap_interval()`（真 vblank 由驱动负责）；
 5. 应用在创建交换链之前调用 `wglSwapIntervalEXT()` 的情况由 `03` 填入的 `initial_swap_interval` 覆盖；没有当前上下文时设置也不会丢。
 
-行为：vsync 跟随应用。关掉时可能撕裂、帧率不设上限；开启时对齐 vblank，延迟约 +1 帧（FIFO + DWM）。有 SK 注入时 SK 会覆盖成 mailbox，此时本补丁主要收益是去掉多余的 Sleep。
+行为：vsync 跟随应用。关掉时可能撕裂、帧率不设上限；开启时对齐 vblank，延迟约 +1 帧（FIFO + DWM）；adaptive（-1）在准时帧上对齐 vblank、迟到帧允许撕裂。有 SK 注入时 SK 会覆盖成 mailbox，此时本补丁主要收益是去掉多余的 Sleep。
+
+---
+
+## 08-util-thread-names.patch
+
+**改的文件**：`u_thread.c`
+
+`u_thread_setname()` 整段在 `#if defined(HAVE_PTHREAD)` 里，Windows 上落到 `(void)name;`，所以 mesa 创建的所有线程（`gl`、`zfq` 等 util_queue 线程）都没有名字，调试器和 ETW 里只能看到模块 + 偏移。
+
+修复：加 `#elif DETECT_OS_WINDOWS` 分支，`MultiByteToWideChar` 转宽字符后调 `SetThreadDescription(GetCurrentThread(), ...)`（Win10 1607+；构建已定义 `_WIN32_WINNT=0x0A00`，mingw 头里有声明）。
+
+---
+
+## 09-wgl-no-error-attribute.patch
+
+**改的文件**：`stw_context.c`、`stw_context.h`、`stw_ext_context.c`、`stw_ext_extensionsstring.c`（依赖 `01`/`02`/`07`）
+
+把 `GL_KHR_no_error` 的 **WGL 属性通道**补上，与 `MESA_NO_ERROR` 环境变量并存：
+
+1. `stw_ext_context.c` 解析 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB`（`wglext.h:76`，`0x31B3`）；
+2. `stw_create_context_attribs()` 增加 `bool no_error` 参数，`02` 的判定变成 `no_error || MESA_NO_ERROR || mesa_no_error`；
+3. 扩展字符串 advertise `WGL_ARB_create_context_no_error`，GLFW 的 `GLFW_CONTEXT_NO_ERROR` 之类才能走到这条路径。
 
 ---
 

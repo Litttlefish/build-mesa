@@ -112,15 +112,21 @@ index 3d0e36c..b23189e 100644
  
  WINGDIAPI const char * APIENTRY
 diff --git a/src/gallium/frontends/wgl/stw_ext_swapinterval.c b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-index 87a620a..639dcb5 100644
+index 87a620a..e431540 100644
 --- a/src/gallium/frontends/wgl/stw_ext_swapinterval.c
 +++ b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-@@ -32,24 +32,46 @@
+@@ -26,6 +26,9 @@
+  * 
+  **************************************************************************/
  
- #include <GL/gl.h>
- #include <GL/wglext.h>
 +#include "pipe/p_context.h"
 +#include "state_tracker/st_context.h"
++
+ #include <windows.h>
+ 
+ #define WGL_WGLEXT_PROTOTYPES
+@@ -34,22 +37,42 @@
+ #include <GL/wglext.h>
  #include "util/u_debug.h"
  #include "stw_device.h"
 +#include "stw_context.h"
