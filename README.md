@@ -10,6 +10,10 @@ This fork added some modification to zink:
 
 - Windows-side glthread implementation (can be disabled with `MESA_GLTHREAD=0`)
 
+- proper NO_ERROR implementation
+
+- Various patch fixes
+
 - A fix for hidden GLFW helper windows, which no longer have a swapchain
 
 - `/MD` conpilation in order to work with [this thing](https://github.com/Litttlefish/mimalloc_replace)
