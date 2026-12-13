@@ -116,18 +116,17 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 ## 07-zink-vblank-present.patch
 
-**改的文件**：`zink_kopper.c`、`stw_framebuffer.c`（须在 `01` 之后应用）
+**改的文件**：`p_defines.h`、`zink_kopper.c`、`zink_kopper.h`、`zink_context.c`、`stw_ext_swapinterval.c`、`stw_framebuffer.c`（须在 `01` 之后应用）
 
-把 Windows 上硬编码的 `VK_PRESENT_MODE_IMMEDIATE_KHR` 换成真 vblank（`VK_PRESENT_MODE_FIFO_KHR`，Vulkan 强制支持，无需探测），同时关闭 zink 路径上基于 `Sleep()` 的假 vsync，避免 FIFO + Sleep 双重限速。
+把 Windows 上硬编码的 `VK_PRESENT_MODE_IMMEDIATE_KHR` 换成跟随应用的 present mode，并关掉 zink 路径上基于 `Sleep()` 的假 vsync：
 
-**已知取舍（重要）**：由于 `stw_dev->swap_interval` 的默认值来自 driconf（1），而 displaytarget 在 `SetPixelFormat` 阶段就创建（早于应用调用 `wglSwapIntervalEXT`），所以此刻读到的 interval 恒为 1 → **所有应用都会被锁在刷新率**，`wglSwapIntervalEXT(0)`（关 vsync）暂时无效。等后续把 interval 从 WGL 接到 zink 后才会恢复"跟随应用"的语义。
+1. 新增 `PIPE_CONTEXT_PARAM_SWAP_INTERVAL`；`wglSwapIntervalEXT()` 除记录 `stw_dev->swap_interval` 外，经当前上下文的 `pipe_context::set_context_param` 把值转发给驱动；
+2. zink 侧 `zink_kopper_set_swap_interval_all()` 遍历 `screen->dts`，对每个 displaytarget 重算 present mode；已有交换链由 `zink_kopper_present()` 末尾的 `present_mode != scci.presentMode` 检查自动重建；
+3. Windows 的映射与其它平台一致：`interval == 0` → IMMEDIATE（不可用则 MAILBOX，再退 FIFO）；`interval > 0` → FIFO；
+4. `stw_framebuffer_swap_locked()` 对 zink 不再调用 `wait_swap_interval()`（真 vblank 由驱动负责）；
+5. 应用在创建交换链之前调用 `wglSwapIntervalEXT()` 的情况由 `03` 填入的 `initial_swap_interval` 覆盖；没有当前上下文时设置也不会丢。
 
-其它影响：
-
-- 撕裂消失，帧时间对齐 vblank，1% low 通常更稳；
-- 延迟增加约一帧（FIFO + DWM 合成）；
-- 无 SK 时 FPS 上限 = 刷新率；
-- 有 SK 注入时 SK 会把 present mode 覆盖成 mailbox，本补丁的 FIFO 不生效，但停掉假 Sleep 仍然有益（少一层多余等待）。
+行为：vsync 跟随应用。关掉时可能撕裂、帧率不设上限；开启时对齐 vblank，延迟约 +1 帧（FIFO + DWM）。有 SK 注入时 SK 会覆盖成 mailbox，此时本补丁主要收益是去掉多余的 Sleep。
 
 ---
 

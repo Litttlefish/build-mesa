@@ -116,6 +116,7 @@ call :apply patches\03-wgl-kopper-loader-info.patch || exit /b 1
 call :apply patches\04-util-barrier-serial.patch || exit /b 1
 call :apply patches\05-util-futex-timeout.patch || exit /b 1
 call :apply patches\06-zink-cache-key-build-id.patch || exit /b 1
+call :apply patches\07-zink-vblank-present.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 
