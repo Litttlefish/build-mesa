@@ -1,3 +1,16 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 00c08f0..0a07bae 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -451,7 +451,7 @@ wgl_create_context(_EGLDisplay *disp, _EGLConfig *conf, _EGLContext *share_list,
+    wgl_ctx->ctx = stw_create_context_attribs(
+       disp->PlatformDisplay, 0, shared, &wgl_dpy->base,
+       wgl_ctx->base.ClientMajorVersion, wgl_ctx->base.ClientMinorVersion, flags,
+-      profile_mask, stw_config, resetStrategy);
++      profile_mask, stw_config, resetStrategy, wgl_ctx->base.NoError);
+ 
+    if (!wgl_ctx->ctx)
+       goto cleanup;
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
 index 09ae2b3..c490775 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
