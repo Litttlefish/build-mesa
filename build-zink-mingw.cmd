@@ -119,6 +119,8 @@ call :apply patches\06-zink-cache-key-build-id.patch || exit /b 1
 call :apply patches\07-zink-vblank-present.patch || exit /b 1
 call :apply patches\08-util-thread-names.patch || exit /b 1
 call :apply patches\09-wgl-no-error-attribute.patch || exit /b 1
+call :apply patches\10-win-thread-priorities.patch || exit /b 1
+call :apply patches\11-zink-disable-clientptr-windows.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 

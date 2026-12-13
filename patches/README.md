@@ -1,6 +1,6 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **9 个补丁**，依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
+面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **11 个补丁**，依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
 
 ```
 gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.patch → windows-shader-cache-db.patch
@@ -11,7 +11,7 @@ gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.pa
 - `01 → 02`：`02` 复用 `01` 引入的 `util/u_debug.h`；
 - `01 + 02 → 09`：`09` 改的 `stw_context.c` 区域来自 `02`；
 - `03 → 07`：`07` 依赖 `03` 填的 `initial_swap_interval`（否则是栈垃圾）；
-- `04`、`05`、`06`、`08` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
+- `04`、`05`、`06`、`08`、`10`、`11` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
 - `07` 与 `01` 没有强制顺序（改同一个文件的不同区域），实测单独应用也成功。
 
 ```bat
@@ -25,6 +25,8 @@ git -C . apply -p1 <path>\06-zink-cache-key-build-id.patch
 git -C . apply -p1 <path>\07-zink-vblank-present.patch
 git -C . apply -p1 <path>\08-util-thread-names.patch
 git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
+git -C . apply -p1 <path>\10-win-thread-priorities.patch
+git -C . apply -p1 <path>\11-zink-disable-clientptr-windows.patch
 ```
 
 `02` 单独应用会失败（`stw_context.c` 上下文不匹配）。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
@@ -189,6 +191,30 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 
 ---
 
+## 10-win-thread-priorities.patch
+
+**改的文件**：`u_queue.h`、`u_queue.c`、`zink_screen.c`
+
+`UTIL_QUEUE_INIT_USE_MINIMUM_PRIORITY` 原来只在 `#if defined(__linux__)` 下生效（`nice(19)`），Windows 上是死代码；`disk_cache` 已经在请求这个 flag 却没人消费。同时 zink 的三个队列都没有优先级设置。
+
+修复：
+
+- `u_queue.h` 新增 `UTIL_QUEUE_INIT_USE_MAXIMUM_PRIORITY`；
+- `u_queue.c` 加 `#elif defined(_WIN32)` 分支：`MINIMUM` → `THREAD_PRIORITY_BELOW_NORMAL`，`MAXIMUM` → `THREAD_PRIORITY_ABOVE_NORMAL`（仅 `nr_cpus >= 4` 时生效，避免少核机器上抢应用线程）；`u_queue.c` 补 `<windows.h>`；
+- `zink_screen.c`：`zfq`（提交/present）用 `MAXIMUM`，`zcq`/`zcfq`（磁盘缓存写/读，共 5 个线程）用 `MINIMUM`。`disk_cache` 的 `disk$N` 队列自动获得 `BELOW_NORMAL`。
+
+预期：提交线程更及时、缓存/编译线程不与渲染抢 CPU；收益用帧时间 A/B（平均帧 + 1% low）验证，少核机器上可能无感甚至略差。SK 只改渲染线程优先级，不会覆盖这些队列。
+
+---
+
+## 11-zink-disable-clientptr-windows.patch
+
+**改的文件**：`zink_screen.c`
+
+`caps->map_client_pointer` 只按 `VK_EXT_map_memory_placed` + `memoryMapPlaced` + `memoryUnmapReserve` 判断就置 true，而 `zink_bo.c` 的 client-pointer 回收路径在 Windows 上是 `UNREACHABLE("client ptr not supported on Windows")`（依赖 `mprotect`）。目前 Windows 驱动基本不暴露该扩展，所以是潜在雷；加 `!DETECT_OS_WINDOWS` 保护，属于免费保险，不改变现有行为。
+
+---
+
 ## 验证方法
 
 | 项目 | 方法 |
@@ -209,7 +235,7 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 - `02` 的 driconf 半边只对编译期静态表生效（见上）；
 - **多 surface 不同 swap interval 不支持**：zink 的 present mode 是 per-screen 全局的（`zink_kopper_set_swap_interval_all()`），`07` 的“上次 interval”缓存也是全局的。多个 EGL surface 设置不同 interval 会每帧来回切换 present mode，属于已知限制；
 - `wgl_frame_latency` 对 zink 仍然无效（只有 winsys framebuffer 才 `set_latency`，zink 恒无），将来接 NV low latency / DXGI 控延迟得从这里入手；
-- `map_client_pointer` 在 Windows 上不可达：只有当驱动暴露 `VK_EXT_map_memory_placed`（含 `memoryMapPlaced`/`memoryUnmapReserve`）时才会置 true，目前主流 Windows 驱动不暴露；
+- `map_client_pointer` 在 Windows 上不可达：`11` 已显式加 `!DETECT_OS_WINDOWS`，即使未来驱动暴露 `VK_EXT_map_memory_placed` 也不会启用（`zink_bo.c` 的回收路径在 Windows 是 `UNREACHABLE`）；
 - `build.cmd`（MSVC）尚未加入本系列的 apply 列表；需要 MSVC 构建时同步追加。
 
 ---
