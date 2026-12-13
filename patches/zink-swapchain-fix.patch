@@ -1,8 +1,8 @@
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..e59eca3 100644
+index 64cafb7..8441a4d 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -60,6 +60,35 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+@@ -60,6 +60,43 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
  #endif
  }
  
@@ -20,15 +20,23 @@ index 64cafb7..e59eca3 100644
 +   if (RealGetWindowClassW (win32->hwnd, cls, 63) <= 0)
 +      return false;
 +
++   wchar_t title[64] = {0};
++   InternalGetWindowText (win32->hwnd, title, 63);
++
 +   if (!_wcsicmp (cls, L"GLFW3 Helper"))
 +      return true;
 +
 +   if (!wcsncmp (cls, L"GLFW", 4)) {
-+      wchar_t title[64] = {0};
-+      InternalGetWindowText (win32->hwnd, title, 63);
 +      if (!_wcsicmp (title, L"GLFW message window"))
 +         return true;
 +   }
++
++   /* SDL's helper windows use the class and the default title "SDL_app" and
++    * are hidden.  A visible window with the default title is a real window
++    * (the application simply did not set a title), so do not exclude it. */
++   if (!_wcsicmp (cls, L"SDL_app") && !_wcsicmp (title, L"SDL_app") &&
++       !IsWindowVisible (win32->hwnd))
++      return true;
 +   #else
 +   (void) info;
 +#endif
