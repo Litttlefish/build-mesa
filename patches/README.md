@@ -181,7 +181,7 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 把 `GL_KHR_no_error` 的 **WGL/EGL 属性通道**补上，与 `MESA_NO_ERROR` 环境变量并存：
 
 1. `stw_ext_context.c` 解析 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB`（`wglext.h:76`，`0x31B3`）；
-2. `stw_create_context_attribs()` 增加 `bool no_error` 参数，`02` 的判定变成 `no_error || MESA_NO_ERROR || mesa_no_error`；三个调用点全部更新：`stw_context.c`（DrvCreateContext）、`stw_ext_context.c`（wglCreateContextAttribsARB）、`egl_wgl.c`（EGL 的 WGL 驱动，传 `_EGLContext::NoError`，对应 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`）；
+2. `stw_create_context_attribs()` 增加 `BOOL no_error` 参数（用 `BOOL` 而不是 `bool`：MSVC 的 C 模式下这个头文件里没有 `<stdbool.h>`，`bool` 会直接报 C2081），`02` 的判定变成 `no_error || MESA_NO_ERROR || mesa_no_error`；三个调用点全部更新：`stw_context.c`（DrvCreateContext）、`stw_ext_context.c`（wglCreateContextAttribsARB）、`egl_wgl.c`（EGL 的 WGL 驱动，传 `_EGLContext::NoError`，对应 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`）；
 3. 扩展字符串 advertise `WGL_ARB_create_context_no_error`，GLFW 的 `GLFW_CONTEXT_NO_ERROR` 之类才能走到这条路径；
 4. EGL 侧 advertise `EGL_KHR_create_context_no_error`（`egl_wgl.c` 的 `wgl_initialize_impl()`），否则应用按规范查不到扩展就不会传 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`。
 
