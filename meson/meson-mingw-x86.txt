@@ -4,6 +4,8 @@ cpp     = 'i686-w64-mingw32-clang++'
 ar      = 'i686-w64-mingw32-ar'
 windres = 'i686-w64-mingw32-windres'
 strip   = 'i686-w64-mingw32-strip'
+c_ld    = 'lld'
+cpp_ld    = 'lld'
 
 [host_machine]
 system     = 'windows'
