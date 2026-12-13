@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/zink/zink_descriptors.c b/src/gallium/drivers/zink/zink_descriptors.c
-index 1b0f20f..127ec9d 100644
+index 1b0f20f..4fd3ed6 100644
 --- a/src/gallium/drivers/zink/zink_descriptors.c
 +++ b/src/gallium/drivers/zink/zink_descriptors.c
 @@ -35,6 +35,7 @@
@@ -26,7 +26,82 @@ index 1b0f20f..127ec9d 100644
     }
  }
  
-@@ -1217,6 +1227,21 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
+@@ -781,6 +791,20 @@ zink_descriptor_shader_init(struct zink_screen *screen, struct zink_shader *shad
+       for (unsigned i = 0; i < num_bindings; i++) {
+          VKSCR(GetDescriptorSetLayoutBindingOffsetEXT)(screen->dev, shader->precompile.dsl, bindings[i].binding, &val);
+          shader->precompile.db_offset[i] = val;
++
++         if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false) && bindings[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
++
++            static unsigned dbg_pc_layout;
++
++            if (dbg_pc_layout < 32) {
++
++               dbg_pc_layout++;
++
++               mesa_loge("ZINK_DB_DESC precompile layout: binding=%u off=%u db_total=%u num=%u", bindings[i].binding, (unsigned)val, (unsigned)shader->precompile.db_size, num_bindings);
++
++            }
++
++         }
+       }
+    }
+    if (screen->info.have_EXT_shader_object)
+@@ -1147,6 +1171,32 @@ update_separable(struct zink_context *ctx, struct zink_program *pg)
+       for (unsigned i = 0; i < zs->precompile.num_bindings; i++) {
+          info.type = zs->precompile.bindings[i].descriptorType;
+          uint64_t desc_offset = offset + zs->precompile.db_offset[i];
++
++         if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false) && zs->precompile.bindings[i].descriptorType == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER) {
++
++            static unsigned dbg_sep;
++
++            if (dbg_sep < 32) {
++
++               const struct zink_descriptor_template *tpl = &zs->precompile.db_template[i];
++
++               VkDescriptorAddressInfoEXT *ai = (void *)(((uint8_t *)ctx) + tpl->offset);
++
++               dbg_sep++;
++
++               mesa_loge("ZINK_DB_DESC separable: stage=%u i=%u layout_off=%u desc_off=%u tpl_off=%u stride=%u db_size=%u ai_addr=0x%llx ai_range=%llu ai_fmt=%u ai_sType=%u",
++
++                         j, i, (unsigned)zs->precompile.db_offset[i], (unsigned)desc_offset,
++
++                         (unsigned)tpl->offset, tpl->stride, tpl->db_size,
++
++                         (unsigned long long)ai->address, (unsigned long long)ai->range,
++
++                         (unsigned)ai->format, (unsigned)ai->sType);
++
++            }
++
++         }
+          if (screen->info.db_props.combinedImageSamplerDescriptorSingleArray ||
+                zs->precompile.bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+                zs->precompile.bindings[i].descriptorCount == 1) {
+@@ -1183,6 +1233,20 @@ update_separable(struct zink_context *ctx, struct zink_program *pg)
+ 
+       /* TODO: maybe compile multiple variants for different set counts for compact mode? */
+       int set_idx = screen->info.have_EXT_shader_object ? j : j == MESA_SHADER_FRAGMENT;
++
++      if (debug_get_bool_option("ZINK_DB_DESC_DEBUG", false)) {
++
++         static unsigned dbg_bind;
++
++         if (dbg_bind < 16) {
++
++            dbg_bind++;
++
++            mesa_loge("ZINK_DB_DESC bind: stage=%d set_idx=%d db_offset=%u", j, set_idx, (unsigned)offset);
++
++         }
++
++      }
+       VKCTX(CmdSetDescriptorBufferOffsetsEXT)(bs->cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pg->layout, set_idx, 1, &use_buffer, &offset);
+    }
+ }
+@@ -1217,6 +1281,21 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
           for (unsigned i = 0; i < key->num_bindings; i++) {
              info.type = key->bindings[i].descriptorType;
              uint64_t desc_offset = offset + pg->dd.db_offset[type][i];
@@ -48,7 +123,7 @@ index 1b0f20f..127ec9d 100644
              if (screen->info.db_props.combinedImageSamplerDescriptorSingleArray ||
                  key->bindings[i].descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
                  key->bindings[i].descriptorCount == 1) {
-@@ -1250,6 +1275,13 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
+@@ -1250,6 +1329,13 @@ zink_descriptors_update_masked_buffer(struct zink_context *ctx, enum zink_pipeli
           }
           bs->dd.cur_db_offset[type] = bs->dd.db_offset;
           bs->dd.db_offset += pg->dd.db_size[type];
