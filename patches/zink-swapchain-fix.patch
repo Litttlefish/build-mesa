@@ -1,8 +1,17 @@
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..8441a4d 100644
+index 64cafb7..c096dee 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -60,6 +60,43 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+@@ -24,6 +24,8 @@
+ 
+ #include "util/detect_os.h"
+ 
++#include <stdlib.h>
++
+ #include "zink_context.h"
+ #include "zink_screen.h"
+ #include "zink_surface.h"
+@@ -60,6 +62,58 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
  #endif
  }
  
@@ -20,8 +29,16 @@ index 64cafb7..8441a4d 100644
 +   if (RealGetWindowClassW (win32->hwnd, cls, 63) <= 0)
 +      return false;
 +
-+   wchar_t title[64] = {0};
-+   InternalGetWindowText (win32->hwnd, title, 63);
++   wchar_t title[128] = {0};
++   InternalGetWindowText (win32->hwnd, title, 127);
++
++   if (getenv ("ZINK_DUMMY_DEBUG")) {
++      RECT rect = {0};
++      GetWindowRect (win32->hwnd, &rect);
++      mesa_loge ("zink drawable: hwnd=%p class='%ls' title='%ls' visible=%d rect=%ldx%ld",
++                 win32->hwnd, cls, title, IsWindowVisible (win32->hwnd),
++                 (long) (rect.right - rect.left), (long) (rect.bottom - rect.top));
++   }
 +
 +   if (!_wcsicmp (cls, L"GLFW3 Helper"))
 +      return true;
@@ -31,11 +48,18 @@ index 64cafb7..8441a4d 100644
 +         return true;
 +   }
 +
-+   /* SDL's helper windows use the class and the default title "SDL_app" and
-+    * are hidden.  A visible window with the default title is a real window
-+    * (the application simply did not set a title), so do not exclude it. */
-+   if (!_wcsicmp (cls, L"SDL_app") && !_wcsicmp (title, L"SDL_app") &&
-+       !IsWindowVisible (win32->hwnd))
++   /* A window that explicitly names itself a hidden utility window is never
++    * presented to, regardless of its class or visibility (e.g. the
++    * "Minecraft - <mod> OpenGL Hidden Utility Window" one some mods create
++    * for their offscreen context). */
++   if (wcsstr (title, L"Hidden Utility Window"))
++      return true;
++
++   /* SDL creates a number of hidden helper windows with the class "SDL_app"
++    * (initialization, Vulkan probing and utility windows).  They are never
++    * presented to, and the real application window is visible by the time
++    * its first swapchain is created. */
++   if (!IsWindowVisible (win32->hwnd) && !_wcsicmp (cls, L"SDL_app"))
 +      return true;
 +   #else
 +   (void) info;
