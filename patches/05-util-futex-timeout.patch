@@ -1,0 +1,28 @@
+diff --git a/src/util/futex.c b/src/util/futex.c
+index df3e949..0187b6f 100644
+--- a/src/util/futex.c
++++ b/src/util/futex.c
+@@ -142,8 +142,21 @@ int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
+       struct timespec tsnow;
+       timespec_get(&tsnow, TIME_MONOTONIC);
+ 
+-      timeout_ms = (timeout->tv_sec - tsnow.tv_sec) * 1000 +
+-                   (timeout->tv_nsec - tsnow.tv_nsec) / 1000000;
++      int64_t rel_ns = (int64_t) (timeout->tv_sec - tsnow.tv_sec) * 1000000000ll +
++                       (timeout->tv_nsec - tsnow.tv_nsec);
++
++      if (rel_ns <= 0) {
++         /* The deadline has already passed.  Casting a negative value to
++          * DWORD would produce 0xFFFFFFFF, which WaitOnAddress interprets as
++          * INFINITE, i.e. an indefinite wait.  Report the timeout directly
++          * (unless the value already changed, matching futex semantics). */
++         return *addr == (uint32_t) value ? ETIMEDOUT : 0;
++      }
++
++      /* Round up so that a sub-millisecond remainder is not truncated to 0,
++       * and clamp below INFINITE. */
++      uint64_t ms = ((uint64_t) rel_ns + 999999u) / 1000000u;
++      timeout_ms = ms >= 0xffffffffu ? 0xfffffffeu : (DWORD) ms;
+    }
+ 
+    if (WaitOnAddress(addr, &value, sizeof(value), timeout_ms))

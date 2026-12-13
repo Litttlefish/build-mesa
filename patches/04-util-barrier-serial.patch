@@ -1,0 +1,31 @@
+diff --git a/src/util/u_thread.c b/src/util/u_thread.c
+index d1cf085..350b9b7 100644
+--- a/src/util/u_thread.c
++++ b/src/util/u_thread.c
+@@ -233,6 +233,8 @@ void util_barrier_destroy(util_barrier *barrier)
+ 
+ bool util_barrier_wait(util_barrier *barrier)
+ {
++   bool serial = false;
++
+    mtx_lock(&barrier->mutex);
+ 
+    assert(barrier->waiters < barrier->count);
+@@ -248,11 +250,16 @@ bool util_barrier_wait(util_barrier *barrier)
+       barrier->waiters = 0;
+       barrier->sequence++;
+       cnd_broadcast(&barrier->condvar);
++      /* Mirror pthread_barrier_wait(): only the last waiter is the serial
++       * thread.  util_queue_finish_execute() destroys the barrier when this
++       * returns true, so returning true for every waiter destroyed a stack
++       * object from multiple threads at once. */
++      serial = true;
+    }
+ 
+    mtx_unlock(&barrier->mutex);
+ 
+-   return true;
++   return serial;
+ }
+ 
+ #endif

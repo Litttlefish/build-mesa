@@ -1,14 +1,25 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建，共两个补丁，**必须按顺序应用**。
+面向 `build-mesa` 这类 Windows 静态 zink 构建，共七个补丁。
+
+- `01`、`02` 是 zink 性能/功能补丁，**必须按顺序应用**（`02` 依赖 `01` 引入的 include）；
+- `03`–`06` 是相互独立的缺陷修复，不依赖前两个，可任意顺序应用；
+- `07` 依赖 `01`（改同一个文件但不同区域），须在 `01` 之后应用。
 
 ```bat
 cd mesa-26.3.x
 git -C . apply -p1 <path>\01-glthread-wgl.patch
 git -C . apply -p1 <path>\02-stw-no-error.patch
+git -C . apply -p1 <path>\03-wgl-kopper-loader-info.patch
+git -C . apply -p1 <path>\04-util-barrier-serial.patch
+git -C . apply -p1 <path>\05-util-futex-timeout.patch
+git -C . apply -p1 <path>\06-zink-cache-key-build-id.patch
+git -C . apply -p1 <path>\07-zink-vblank-present.patch
 ```
 
 `02` 依赖 `01`：它复用了 `01` 已经在 `stw_context.c` 里引入的 `util/u_debug.h`。单独应用 `02` 会因为 `debug_get_bool_option` 未声明而编译失败。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
+
+> 早期提供的 `03-uqueue-fence-fastpath.patch` 已撤回：`futex.h` 在 `min-windows-version >= 8` 时把 Windows 归入 `UTIL_FUTEX_SUPPORTED`，u_queue 走的是 **FUTEX** fence，其 `_util_queue_fence_wait` 本来就有原子快路径；那份补丁改的是 `UTIL_QUEUE_FENCE_STANDARD` 分支，在你的构建里是死代码。
 
 ---
 
@@ -55,6 +66,71 @@ if (debug_get_bool_option("MESA_NO_ERROR", false) ||
 
 ---
 
+## 03-wgl-kopper-loader-info.patch
+
+**改的文件**：`stw_st.c`
+
+`stw_st_framebuffer_validate_locked()` 里的 `struct kopper_loader_info loader_info;` 是未初始化的栈变量，`stw_st_fill_private_loader_data()` 只写了 surface 字段和 `has_alpha`。结果 zink 读到的 `present_opaque`、`initial_swap_interval`、`compression` 都是栈垃圾：
+
+- `zink_kopper.c:316` 用 `present_opaque` 选 `compositeAlpha` → **每次启动随机**；
+- `zink_kopper.c:148` 用 `initial_swap_interval` 选 present mode → 一旦接入 swap interval 就会变成"随机 vsync"。
+
+修复：结构体零初始化，`present_opaque = true`（默认 WGL 帧缓冲不透明），`initial_swap_interval = stw_dev->swap_interval`。
+
+---
+
+## 04-util-barrier-serial.patch
+
+**改的文件**：`u_thread.c`
+
+Windows 上没有 `HAVE_PTHREAD`，`util_barrier_wait()` 走 `u_thread.c` 的 condvar 回退实现，而它**对所有 waiter 都返回 true**。`u_queue.c:529-535` 的 `util_queue_finish_execute()` 据此在每个 worker 上调用 `util_barrier_destroy()`，即多个线程同时销毁同一个栈对象（`mtx_destroy`/`cnd_destroy` 重复执行），属于未定义行为。
+
+修复：只让最后一个 waiter 返回 true，与 `pthread_barrier_wait()` 的 `PTHREAD_BARRIER_SERIAL_THREAD` 语义一致。
+
+触发面窄（需要销毁带 >1 线程的 util_queue，例如退出时销毁 zink 的编译队列），但属于确定性 UB。
+
+---
+
+## 05-util-futex-timeout.patch
+
+**改的文件**：`futex.c`
+
+Windows 分支的 `futex_wait()` 把剩余超时按 `(sec 差)*1000 + (nsec 差)/1e6` 直接赋给 `DWORD`：
+
+- deadline 已过时差值为负 → 转成 `0xFFFFFFFF`，恰好是 `INFINITE` → **有限超时变成无限等待**；
+- 亚毫秒剩余被截断成 0 → 提前超时。
+
+修复：先算 `int64_t rel_ns`；`<= 0` 时按 futex 语义直接返回 `ETIMEDOUT`（除非值已变），否则毫秒向上取整并 clamp 在 `INFINITE` 以下。调用路径包括 `util_queue_fence_wait_timeout()`（zink 的 `zink_fence.c:122`）。
+
+---
+
+## 06-zink-cache-key-build-id.patch
+
+**改的文件**：`zink_screen.c`
+
+zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，而 `HAVE_BUILD_ID` 依赖 `dl_iterate_phdr`，Windows 为 0 → **重编 zink（换 codegen 相关补丁）后 key 不变，旧 SPIR-V / pipeline 缓存继续命中**，测试会被旧产物污染。
+
+修复：`#else` 分支改用 Windows 已实现的 `disk_cache_get_function_identifier()`（`disk_cache_os.c:46-78`，按模块文件时间哈希）。
+
+---
+
+## 07-zink-vblank-present.patch
+
+**改的文件**：`zink_kopper.c`、`stw_framebuffer.c`（须在 `01` 之后应用）
+
+把 Windows 上硬编码的 `VK_PRESENT_MODE_IMMEDIATE_KHR` 换成真 vblank（`VK_PRESENT_MODE_FIFO_KHR`，Vulkan 强制支持，无需探测），同时关闭 zink 路径上基于 `Sleep()` 的假 vsync，避免 FIFO + Sleep 双重限速。
+
+**已知取舍（重要）**：由于 `stw_dev->swap_interval` 的默认值来自 driconf（1），而 displaytarget 在 `SetPixelFormat` 阶段就创建（早于应用调用 `wglSwapIntervalEXT`），所以此刻读到的 interval 恒为 1 → **所有应用都会被锁在刷新率**，`wglSwapIntervalEXT(0)`（关 vsync）暂时无效。等后续把 interval 从 WGL 接到 zink 后才会恢复"跟随应用"的语义。
+
+其它影响：
+
+- 撕裂消失，帧时间对齐 vblank，1% low 通常更稳；
+- 延迟增加约一帧（FIFO + DWM 合成）；
+- 无 SK 时 FPS 上限 = 刷新率；
+- 有 SK 注入时 SK 会把 present mode 覆盖成 mailbox，本补丁的 FIFO 不生效，但停掉假 Sleep 仍然有益（少一层多余等待）。
+
+---
+
 ## 验证方法
 
 | 项目 | 方法 |
@@ -78,3 +154,4 @@ if (debug_get_bool_option("MESA_NO_ERROR", false) ||
 | `WGL_NV_DX_interop2` | mesa 完全未实现，且用途是 GL↔D3D 共享纹理，与 MC 无关 |
 | `GL_EXT_memory_object_win32` / `GL_EXT_semaphore_win32` | 已完整支持：zink 的 `caps->memobj` 认 `VK_KHR_external_memory_win32`，句柄导入有 Windows 分支 |
 | 单文件磁盘缓存（foz） | 上游 `disk_cache_os.c` 在 Windows 是 TODO；已有独立的 DB 后端补丁覆盖这条需求 |
+| `u_queue` fence 快路径 | 撤回。Windows 在 `min-windows-version >= 8` 时走 FUTEX fence，已有原子快路径；改 STANDARD 分支无效 |
