@@ -1,0 +1,20 @@
+diff --git a/src/util/u_queue.c b/src/util/u_queue.c
+index 90a62a9..ae547b1 100644
+--- a/src/util/u_queue.c
++++ b/src/util/u_queue.c
+@@ -172,6 +172,15 @@ util_queue_fence_signal(struct util_queue_fence *fence)
+ void
+ _util_queue_fence_wait(struct util_queue_fence *fence)
+ {
++   /* Fast path: the fence is already signalled.  signalled only ever goes
++    * from false to true, and util_queue_fence_is_signalled deliberately
++    * reads it without the mutex, so this skips an uncontended lock/unlock
++    * pair on every job hand-off.  With glthread submitting a batch (and the
++    * application thread synchronizing on one) dozens of times per frame,
++    * this is the common case. */
++   if (util_queue_fence_is_signalled(fence))
++      return;
++
+    mtx_lock(&fence->mutex);
+    while (!fence->signalled)
+       u_cnd_monotonic_wait(&fence->cond, &fence->mutex);
