@@ -196,7 +196,7 @@ index 87a620a..e431540 100644
     return true;
  }
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index 79f4705..8508dce 100644
+index 79f4705..56e5a54 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
 @@ -29,6 +29,7 @@
@@ -207,7 +207,7 @@ index 79f4705..8508dce 100644
  #include "pipe/p_screen.h"
  #include "pipe/p_state.h"
  #include "util/u_memory.h"
-@@ -758,7 +759,23 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+@@ -758,7 +759,28 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
     }
  
     int interval = fb->swap_interval == -1 ? stw_dev->swap_interval : fb->swap_interval;
@@ -217,6 +217,11 @@ index 79f4705..8508dce 100644
 +    * Forward the interval instead: wglSwapIntervalEXT() already did, but
 +    * eglSwapInterval() only stores it on the drawable, and the present mode
 +    * of an already existing swapchain has to be updated as well. */
++   /* zink applies the present mode to every swapchain of the screen
++    * (zink_kopper_set_swap_interval_all()), i.e. it is global, so a global
++    * "last applied" cache is the right model.  Consequence: different
++    * intervals on multiple EGL surfaces are not supported and will make the
++    * swapchains flip between modes; it is documented in README. */
 +   static int zink_applied_swap_interval = -2;
 +   if (stw_dev->zink) {
 +      if (interval != zink_applied_swap_interval) {

@@ -1,8 +1,8 @@
 diff --git a/src/gallium/frontends/wgl/stw_st.c b/src/gallium/frontends/wgl/stw_st.c
-index c5e9242..113f4e1 100644
+index c5e9242..54c9f14 100644
 --- a/src/gallium/frontends/wgl/stw_st.c
 +++ b/src/gallium/frontends/wgl/stw_st.c
-@@ -142,6 +142,11 @@ stw_st_fill_private_loader_data(struct stw_st_framebuffer *stwfb, struct kopper_
+@@ -142,6 +142,12 @@ stw_st_fill_private_loader_data(struct stw_st_framebuffer *stwfb, struct kopper_
     win32->hinstance = GetModuleHandle(NULL);
     win32->hwnd = stwfb->fb->hWnd;
     out->has_alpha = true;
@@ -10,11 +10,12 @@ index c5e9242..113f4e1 100644
 +    * left uninitialized, which made zink select compositeAlpha from stack
 +    * garbage and gave it a random initial swap interval. */
 +   out->present_opaque = true;
-+   out->initial_swap_interval = stw_dev->swap_interval;
++   out->initial_swap_interval =
++      stwfb->fb->swap_interval == -1 ? stw_dev->swap_interval : stwfb->fb->swap_interval;
  }
  #endif
  /**
-@@ -266,7 +271,7 @@ stw_st_framebuffer_validate_locked(struct st_context *st,
+@@ -266,7 +272,7 @@ stw_st_framebuffer_validate_locked(struct st_context *st,
               i < ST_ATTACHMENT_DEPTH_STENCIL &&
               stw_dev->screen->resource_create_drawable) {
  

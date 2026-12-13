@@ -35,7 +35,7 @@ git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 
 ## 01-glthread-wgl.patch
 
-**改的文件**：`stw_context.c`、`stw_context.h`、`stw_framebuffer.c`、`stw_device.c`、`glthread.h`
+**改的文件**：`stw_context.c`、`stw_context.h`、`stw_framebuffer.c`、`stw_device.c`、`glthread.h`、`egl_wgl.c`
 
 **根因修复**：WGL 前端从未设置 `pipe_frontend_screen::set_background_context`。glthread 的 worker 线程启动时会调用 `st_set_background_context()`，而 release 构建里 `assert` 被编译掉，于是走成一次空指针调用，表现为 `c0000005 @ RIP=0`。本次补齐这个回调。
 
@@ -45,6 +45,8 @@ git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 2. `MESA_GLTHREAD` 环境变量一旦设置则覆盖上面两条（`MESA_GLTHREAD=0` 可关闭）。
 
 **同步点**：`stw_destroy_context`、`stw_make_current`、`DrvSwapBuffers`、`DrvSetPixelFormat`、`stw_framebuffer_create`。判定原则：凡是应用线程必须看到 GL 已执行完、或者 worker 可能仍在读写旧资源的位置。
+
+**EGL 同样会开 glthread**（`egl_wgl.c` 的 `wgl_create_context()` 也走 `stw_create_context_attribs()`），所以共享的 `stw_framebuffer_swap_locked()` 顶部也加了 `_mesa_glthread_finish`（EGL 的 `wgl_swap_buffers` 直接调它），并在 `egl_wgl.c` 的 `wgl_wait_client()`、`wgl_create_sync_khr()`、`wgl_destroy_surface()` 里补齐 finish。只用 opengl32.dll 时这些是冗余的（queue 空时立即返回），但 SDL/EGL 应用不会踩到 worker 与 present/flush 抢 `pipe_context` 的问题。
 
 **队列参数**（`src/mesa/main/glthread.h`）：
 
@@ -87,7 +89,14 @@ if (debug_get_bool_option("MESA_NO_ERROR", false) ||
 - `zink_kopper.c:316` 用 `present_opaque` 选 `compositeAlpha` → **每次启动随机**；
 - `zink_kopper.c:148` 用 `initial_swap_interval` 选 present mode → 一旦接入 swap interval 就会变成"随机 vsync"。
 
-修复：结构体零初始化，`present_opaque = true`（默认 WGL 帧缓冲不透明），`initial_swap_interval = stw_dev->swap_interval`。
+修复：结构体零初始化，`present_opaque = true`（默认 WGL 帧缓冲不透明），`initial_swap_interval` 取**该 drawable 的有效值**：
+
+```c
+out->initial_swap_interval = stwfb->fb->swap_interval == -1
+   ? stw_dev->swap_interval : stwfb->fb->swap_interval;
+```
+
+WGL 的 `fb->swap_interval` 默认就是 -1（沿用全局），行为不变；EGL 在第一次 swap 前调用 `eglSwapInterval(0)` 时首个交换链就能直接用 0，不会先按全局 1 建 FIFO 再重建。
 
 ---
 
@@ -167,7 +176,7 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 ## 09-wgl-no-error-attribute.patch
 
-**改的文件**：`stw_context.c`、`stw_context.h`、`stw_ext_context.c`、`stw_ext_extensionsstring.c`、`egl_wgl.c`（依赖 `01`/`02`/`07`）
+**改的文件**：`stw_context.c`、`stw_context.h`、`stw_ext_context.c`、`stw_ext_extensionsstring.c`、`egl_wgl.c`（依赖 `01`/`02`）
 
 把 `GL_KHR_no_error` 的 **WGL/EGL 属性通道**补上，与 `MESA_NO_ERROR` 环境变量并存：
 
@@ -198,6 +207,9 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 - `01` 的大小核禁用条件（`nr_big_cpus < 5`）在 Windows 上不生效：`nr_big_cpus` 只在 Linux 拓扑里填，Windows 恒 0；
 - `01` 不读 driconf 的 `mesa_glthread_app_profile`（DRI 会读），只认 `MESA_GLTHREAD` 环境变量与 CPU 门槛；
 - `02` 的 driconf 半边只对编译期静态表生效（见上）；
+- **多 surface 不同 swap interval 不支持**：zink 的 present mode 是 per-screen 全局的（`zink_kopper_set_swap_interval_all()`），`07` 的“上次 interval”缓存也是全局的。多个 EGL surface 设置不同 interval 会每帧来回切换 present mode，属于已知限制；
+- `wgl_frame_latency` 对 zink 仍然无效（只有 winsys framebuffer 才 `set_latency`，zink 恒无），将来接 NV low latency / DXGI 控延迟得从这里入手；
+- `map_client_pointer` 在 Windows 上不可达：只有当驱动暴露 `VK_EXT_map_memory_placed`（含 `memoryMapPlaced`/`memoryUnmapReserve`）时才会置 true，目前主流 Windows 驱动不暴露；
 - `build.cmd`（MSVC）尚未加入本系列的 apply 列表；需要 MSVC 构建时同步追加。
 
 ---

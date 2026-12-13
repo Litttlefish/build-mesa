@@ -1,3 +1,47 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 00c08f0..724eced 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include <eglcontext.h>
+ #include <eglcurrent.h>
+@@ -491,6 +492,11 @@ wgl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+       DestroyWindow(wgl_surf->fb->hWnd);
+    } else {
+       struct stw_context *ctx = stw_current_context();
++
++      /* The worker may still reference the drawable's resources. */
++      if (ctx && ctx->st)
++         _mesa_glthread_finish(ctx->st->ctx);
++
+       stw_framebuffer_lock(wgl_surf->fb);
+       stw_framebuffer_release_locked(wgl_surf->fb, ctx ? ctx->st : NULL);
+    }
+@@ -779,6 +785,10 @@ wgl_wait_client(_EGLDisplay *disp, _EGLContext *ctx)
+ {
+    struct wgl_egl_context *wgl_ctx = wgl_egl_context(ctx);
+    struct pipe_fence_handle *fence = NULL;
++
++   if (wgl_ctx && wgl_ctx->ctx->st)
++      _mesa_glthread_finish(wgl_ctx->ctx->st->ctx);
++
+    st_context_flush(wgl_ctx->ctx->st, ST_FLUSH_END_OF_FRAME | ST_FLUSH_WAIT,
+                     &fence, NULL, NULL);
+    return EGL_TRUE;
+@@ -969,6 +979,8 @@ wgl_create_sync_khr(_EGLDisplay *disp, EGLenum type,
+ 
+    switch (type) {
+    case EGL_SYNC_FENCE_KHR:
++      if (st && st->ctx)
++         _mesa_glthread_finish(st->ctx);
+       st_context_flush(st, 0, &wgl_sync->fence, NULL, NULL);
+       if (!wgl_sync->fence) {
+          _eglError(EGL_BAD_ALLOC, "eglCreateSyncKHR");
 diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
 index f0f543c..7551091 100644
 --- a/src/gallium/frontends/wgl/stw_context.c
@@ -162,7 +206,7 @@ index 26cbea2..bd69ca2 100644
     InitializeCriticalSection(&stw_dev->ctx_mutex);
     InitializeCriticalSection(&stw_dev->fb_mutex);
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index 79f4705..baccc83 100644
+index 79f4705..0f42bf3 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
 @@ -26,6 +26,7 @@
@@ -210,7 +254,21 @@ index 79f4705..baccc83 100644
     index = (uint) iPixelFormat - 1;
     count = stw_pixelformat_get_count(hdc);
     if (index >= count)
-@@ -768,11 +783,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+@@ -734,6 +749,13 @@ BOOL
+ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ {
+    struct stw_context *ctx = stw_current_context();
++
++   /* Also covers the EGL frontend, which swaps through this function
++    * (wgl_swap_buffers) instead of DrvSwapBuffers.  The worker must be idle
++    * before the frontend flushes/presents or touches the drawable. */
++   if (ctx && ctx->st)
++      _mesa_glthread_finish(ctx->st->ctx);
++
+    if (!(fb->pfi->pfd.dwFlags & PFD_DOUBLEBUFFER)) {
+       stw_framebuffer_unlock(fb);
+       if (ctx)
+@@ -768,11 +790,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
  BOOL APIENTRY
  DrvSwapBuffers(HDC hdc)
  {
