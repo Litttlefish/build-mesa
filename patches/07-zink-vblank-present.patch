@@ -1,3 +1,26 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 00c08f0..8bff335 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -757,6 +757,18 @@ static EGLBoolean
+ wgl_swap_interval(_EGLDisplay *disp, _EGLSurface *surf, EGLint interval)
+ {
+    struct wgl_egl_surface *wgl_surf = wgl_egl_surface(surf);
++   struct stw_device *stw_dev = stw_get_device();
++
++   if (interval < -1)
++      return _eglError(EGL_BAD_PARAMETER, "eglSwapInterval");
++
++   /* stw_framebuffer uses -1 as "follow the global interval" sentinel, so an
++    * adaptive (-1) request also has to be recorded globally.  The interval is
++    * forwarded to the driver at the next swap (see
++    * stw_framebuffer_swap_locked), which is what updates the present mode. */
++   if (interval == -1 && stw_dev)
++      stw_dev->swap_interval = -1;
++
+    wgl_surf->fb->swap_interval = interval;
+    return EGL_TRUE;
+ }
 diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
 index 400590c..45338cc 100644
 --- a/src/gallium/drivers/zink/zink_context.c
@@ -173,18 +196,39 @@ index 87a620a..e431540 100644
     return true;
  }
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index 79f4705..425d536 100644
+index 79f4705..8508dce 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
-@@ -758,7 +758,10 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+@@ -29,6 +29,7 @@
+ 
+ #include <windows.h>
+ 
++#include "pipe/p_context.h"
+ #include "pipe/p_screen.h"
+ #include "pipe/p_state.h"
+ #include "util/u_memory.h"
+@@ -758,7 +759,23 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
     }
  
     int interval = fb->swap_interval == -1 ? stw_dev->swap_interval : fb->swap_interval;
 -   if (interval != 0 && !fb->winsys_framebuffer) {
-+   /* zink paces presentation with a real vblank inside zink_kopper (the
-+    * interval is forwarded to it), so the Sleep()-based fake vsync would
-+    * only add a second throttle on top of it. */
-+   if (interval != 0 && !fb->winsys_framebuffer && !stw_dev->zink) {
++   /* zink paces presentation with a real vblank inside zink_kopper, so the
++    * Sleep()-based fake vsync would only add a second throttle on top of it.
++    * Forward the interval instead: wglSwapIntervalEXT() already did, but
++    * eglSwapInterval() only stores it on the drawable, and the present mode
++    * of an already existing swapchain has to be updated as well. */
++   static int zink_applied_swap_interval = -2;
++   if (stw_dev->zink) {
++      if (interval != zink_applied_swap_interval) {
++         struct pipe_context *pipe = ctx && ctx->st ? ctx->st->pipe : NULL;
++
++         if (pipe && pipe->set_context_param) {
++            pipe->set_context_param(pipe, PIPE_CONTEXT_PARAM_SWAP_INTERVAL,
++                                    (unsigned) interval);
++            zink_applied_swap_interval = interval;
++         }
++      }
++   } else if (interval != 0 && !fb->winsys_framebuffer) {
        wait_swap_interval(fb, interval);
     }
  

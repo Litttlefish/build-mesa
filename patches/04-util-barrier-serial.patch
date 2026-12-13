@@ -1,3 +1,34 @@
+diff --git a/src/util/u_queue.c b/src/util/u_queue.c
+index 90a62a9..4f4ddbb 100644
+--- a/src/util/u_queue.c
++++ b/src/util/u_queue.c
+@@ -529,9 +529,11 @@ util_queue_kill_threads_locked(struct util_queue *queue,
+ static void
+ util_queue_finish_execute(void *data, void *gdata, int num_thread)
+ {
+-   util_barrier *barrier = data;
+-   if (util_barrier_wait(barrier))
+-      util_barrier_destroy(barrier);
++   /* Only wait here.  Destroying the barrier from the serial thread would
++    * race with the other waiters, which still have to reacquire its mutex
++    * after being woken up.  util_queue_finish() destroys it once every job
++    * has completed. */
++   util_barrier_wait(data);
+ }
+ 
+ void
+@@ -744,6 +746,11 @@ util_queue_finish(struct util_queue *queue)
+       util_queue_fence_wait(&fences[i]);
+       util_queue_fence_destroy(&fences[i]);
+    }
++
++   /* All threads have finished util_queue_finish_execute(), so nobody is
++    * using the barrier anymore. */
++   util_barrier_destroy(&barrier);
++
+    simple_mtx_unlock(&queue->finish_lock);
+ 
+    free(fences);
 diff --git a/src/util/u_thread.c b/src/util/u_thread.c
 index d1cf085..350b9b7 100644
 --- a/src/util/u_thread.c

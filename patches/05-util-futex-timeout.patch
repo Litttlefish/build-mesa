@@ -1,8 +1,8 @@
 diff --git a/src/util/futex.c b/src/util/futex.c
-index df3e949..0187b6f 100644
+index df3e949..76b7749 100644
 --- a/src/util/futex.c
 +++ b/src/util/futex.c
-@@ -142,8 +142,21 @@ int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
+@@ -142,13 +142,38 @@ int futex_wait(uint32_t *addr, int32_t value, const struct timespec *timeout)
        struct timespec tsnow;
        timespec_get(&tsnow, TIME_MONOTONIC);
  
@@ -12,11 +12,18 @@ index df3e949..0187b6f 100644
 +                       (timeout->tv_nsec - tsnow.tv_nsec);
 +
 +      if (rel_ns <= 0) {
-+         /* The deadline has already passed.  Casting a negative value to
-+          * DWORD would produce 0xFFFFFFFF, which WaitOnAddress interprets as
-+          * INFINITE, i.e. an indefinite wait.  Report the timeout directly
-+          * (unless the value already changed, matching futex semantics). */
-+         return *addr == (uint32_t) value ? ETIMEDOUT : 0;
++         /* The deadline has already passed.  WaitOnAddress cannot express
++          * that, and casting a negative value to DWORD would become
++          * 0xFFFFFFFF, i.e. INFINITE.  Follow the POSIX convention that the
++          * callers expect: -1 with errno set (a positive return would make
++          * util_queue_fence_wait_timeout() spin until the fence is signalled).
++          */
++         if (*addr == (uint32_t) value) {
++            errno = ETIMEDOUT;
++            return -1;
++         }
++         errno = EAGAIN;
++         return -1;
 +      }
 +
 +      /* Round up so that a sub-millisecond remainder is not truncated to 0,
@@ -26,3 +33,14 @@ index df3e949..0187b6f 100644
     }
  
     if (WaitOnAddress(addr, &value, sizeof(value), timeout_ms))
+       return 0;
+-   return GetLastError() == ERROR_TIMEOUT ? ETIMEDOUT : -1;
++   if (GetLastError() == ERROR_TIMEOUT) {
++      errno = ETIMEDOUT;
++      return -1;
++   }
++   errno = EINVAL;
++   return -1;
+ }
+ 
+ #else

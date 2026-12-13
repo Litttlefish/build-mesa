@@ -1,10 +1,18 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建，共九个补丁。
+面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **9 个补丁**，依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
 
-- `01`、`02` 是 zink 性能/功能补丁，**必须按顺序应用**（`02` 依赖 `01` 引入的 include）；
-- `03`–`06` 是相互独立的缺陷修复，不依赖前两个，可任意顺序应用；
-- `07` 依赖 `01`（改同一个文件但不同区域），须在 `01` 之后应用；`09` 依赖 `01`/`02`/`07`（共用 `stw_context.c` 与扩展字符串），须排在它们之后；`08` 独立。
+```
+gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.patch → windows-shader-cache-db.patch
+```
+
+依赖关系（实测）：
+
+- `01 → 02`：`02` 复用 `01` 引入的 `util/u_debug.h`；
+- `01 + 02 → 09`：`09` 改的 `stw_context.c` 区域来自 `02`；
+- `03 → 07`：`07` 依赖 `03` 填的 `initial_swap_interval`（否则是栈垃圾）；
+- `04`、`05`、`06`、`08` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
+- `07` 与 `01` 没有强制顺序（改同一个文件的不同区域），实测单独应用也成功。
 
 ```bat
 cd mesa-26.3.x
@@ -19,9 +27,9 @@ git -C . apply -p1 <path>\08-util-thread-names.patch
 git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 ```
 
-`02` 依赖 `01`：它复用了 `01` 已经在 `stw_context.c` 里引入的 `util/u_debug.h`。单独应用 `02` 会因为 `debug_get_bool_option` 未声明而编译失败。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
+`02` 单独应用会失败（`stw_context.c` 上下文不匹配）。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
 
-> 早期提供的 `03-uqueue-fence-fastpath.patch` 已撤回：`futex.h` 在 `min-windows-version >= 8` 时把 Windows 归入 `UTIL_FUTEX_SUPPORTED`，u_queue 走的是 **FUTEX** fence，其 `_util_queue_fence_wait` 本来就有原子快路径；那份补丁改的是 `UTIL_QUEUE_FENCE_STANDARD` 分支，在你的构建里是死代码。
+> 早期的 `03-uqueue-fence-fastpath.patch` 已撤回：Windows 在 `min-windows-version >= 8` 时走 FUTEX fence，其 `_util_queue_fence_wait` 本来就有原子快路径；原补丁改的是 `UTIL_QUEUE_FENCE_STANDARD` 分支，在本构建里是死代码。
 
 ---
 
@@ -64,6 +72,8 @@ if (debug_get_bool_option("MESA_NO_ERROR", false) ||
 - 环境变量：`MESA_NO_ERROR=1`
 - 或 driconf：`mesa_no_error = true`
 
+注意 Windows 上 `xmlconfig` 被 meson 强制关闭（`meson.build:1920-1922`），运行时只解析编译期静态表（`driconf_static.h`），用户自己的 `drirc`/按应用覆盖不可用；`mesa_no_error` 的静态条目仍会生效。
+
 开启后 Mesa 跳过每次调用后的错误检查，CPU 受限场景可以省几个百分点。代价是 `glGetError` 不再报告真实错误，所以**调试期不要开**，确认功能正常后再用于性能测试。
 
 ---
@@ -83,13 +93,19 @@ if (debug_get_bool_option("MESA_NO_ERROR", false) ||
 
 ## 04-util-barrier-serial.patch
 
-**改的文件**：`u_thread.c`
+**改的文件**：`u_thread.c`、`u_queue.c`
 
-Windows 上没有 `HAVE_PTHREAD`，`util_barrier_wait()` 走 `u_thread.c` 的 condvar 回退实现，而它**对所有 waiter 都返回 true**。`u_queue.c:529-535` 的 `util_queue_finish_execute()` 据此在每个 worker 上调用 `util_barrier_destroy()`，即多个线程同时销毁同一个栈对象（`mtx_destroy`/`cnd_destroy` 重复执行），属于未定义行为。
+两处问题：
 
-修复：只让最后一个 waiter 返回 true，与 `pthread_barrier_wait()` 的 `PTHREAD_BARRIER_SERIAL_THREAD` 语义一致。
+1. Windows 上没有 `HAVE_PTHREAD`，`util_barrier_wait()` 走 `u_thread.c` 的 condvar 回退实现，而它**对所有 waiter 都返回 true** → `util_queue_finish_execute()` 会在每个 worker 上 `util_barrier_destroy()` 同一个栈对象；
+2. 即使只让最后一个 waiter 返回 true，在 execute 里 destroy 仍然与刚被唤醒、还要重新获取 barrier mutex 的其它 waiter 竞争。
 
-触发面窄（需要销毁带 >1 线程的 util_queue，例如退出时销毁 zink 的编译队列），但属于确定性 UB。
+修复：
+
+- `u_thread.c`：只让最后一个 waiter 返回 true（与 `pthread_barrier_wait()` 的 `SERIAL_THREAD` 语义一致）；
+- `u_queue.c`：`util_queue_finish_execute()` 只做 `util_barrier_wait()`；destroy 移到 `util_queue_finish()` 里、所有 fence 等完之后。
+
+触发面窄（退出/销毁带 >1 线程的 util_queue），但属于确定性 UB。
 
 ---
 
@@ -102,7 +118,7 @@ Windows 分支的 `futex_wait()` 把剩余超时按 `(sec 差)*1000 + (nsec 差)
 - deadline 已过时差值为负 → 转成 `0xFFFFFFFF`，恰好是 `INFINITE` → **有限超时变成无限等待**；
 - 亚毫秒剩余被截断成 0 → 提前超时。
 
-修复：先算 `int64_t rel_ns`；`<= 0` 时按 futex 语义直接返回 `ETIMEDOUT`（除非值已变），否则毫秒向上取整并 clamp 在 `INFINITE` 以下。调用路径包括 `util_queue_fence_wait_timeout()`（zink 的 `zink_fence.c:122`）。
+修复：先算 `int64_t rel_ns`；`<= 0` 时按 **POSIX 约定**返回 `-1` 并设 `errno`（值未变 → `ETIMEDOUT`，值已变 → `EAGAIN`）；否则毫秒向上取整、clamp 在 `INFINITE` 以下；`WaitOnAddress` 失败时同样 `errno = ETIMEDOUT` 并返回 `-1`。调用方 `u_queue.c:135-139` 判断的是 `r < 0 && errno == ETIMEDOUT`，返回正数会让超时变成忙等。调用路径包括 `util_queue_fence_wait_timeout()`（zink 的 `zink_fence.c:122`）。
 
 ---
 
@@ -112,21 +128,24 @@ Windows 分支的 `futex_wait()` 把剩余超时按 `(sec 差)*1000 + (nsec 差)
 
 zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，而 `HAVE_BUILD_ID` 依赖 `dl_iterate_phdr`，Windows 为 0 → **重编 zink（换 codegen 相关补丁）后 key 不变，旧 SPIR-V / pipeline 缓存继续命中**，测试会被旧产物污染。
 
-修复：`#else` 分支改用 Windows 已实现的 `disk_cache_get_function_identifier()`（`disk_cache_os.c:46-78`，按模块文件时间哈希）。
+修复：`#else` 分支改用 Windows 已实现的 `disk_cache_get_function_identifier()`（`disk_cache_os.c:46-78`，按模块文件时间哈希）。补丁只在 `ENABLE_SHADER_CACHE` 下有意义（即 `windows-shader-cache-db` 前置补丁 + `-Dshader-cache=enabled`）；`disk_cache_get_function_identifier` 失败时静默跳过，行为退回“key 里没有构建标识”。
 
 ---
 
 ## 07-zink-vblank-present.patch
 
-**改的文件**：`p_defines.h`、`zink_kopper.c`、`zink_kopper.h`、`zink_context.c`、`stw_ext_swapinterval.c`、`stw_framebuffer.c`（须在 `01` 之后应用）
+**改的文件**：`p_defines.h`、`zink_kopper.c`、`zink_kopper.h`、`zink_context.c`、`stw_ext_swapinterval.c`、`stw_framebuffer.c`、`stw_ext_extensionsstring.c`、`egl_wgl.c`
 
 把 Windows 上硬编码的 `VK_PRESENT_MODE_IMMEDIATE_KHR` 换成跟随应用的 present mode，并关掉 zink 路径上基于 `Sleep()` 的假 vsync：
 
 1. 新增 `PIPE_CONTEXT_PARAM_SWAP_INTERVAL`；`wglSwapIntervalEXT()` 除记录 `stw_dev->swap_interval` 外，经当前上下文的 `pipe_context::set_context_param` 把值转发给驱动；
 2. zink 侧 `zink_kopper_set_swap_interval_all()` 遍历 `screen->dts`，对每个 displaytarget 重算 present mode；已有交换链由 `zink_kopper_present()` 末尾的 `present_mode != scci.presentMode` 检查自动重建；
 3. Windows 的映射与其它平台一致：`interval == 0` → IMMEDIATE（不可用则 MAILBOX，再退 FIFO）；`interval > 0` → FIFO；**`interval == -1`（adaptive vsync，`WGL_EXT_swap_control_tear`）→ `FIFO_RELAXED`**（不可用则 IMMEDIATE），并在扩展字符串里 advertise `WGL_EXT_swap_control_tear`；
-4. `stw_framebuffer_swap_locked()` 对 zink 不再调用 `wait_swap_interval()`（真 vblank 由驱动负责）；
-5. 应用在创建交换链之前调用 `wglSwapIntervalEXT()` 的情况由 `03` 填入的 `initial_swap_interval` 覆盖；没有当前上下文时设置也不会丢。
+4. `stw_framebuffer_swap_locked()` 对 zink 不再调用 `wait_swap_interval()`，而是在 swap 时把有效 interval 转发给驱动（缓存上次值，只有变化才调用）。这一条同时覆盖 EGL：`eglSwapInterval()` 只把值存到 drawable，swap 时才能拿到 pipe；
+5. `egl_wgl.c` 的 `wgl_swap_interval()` 接受 `-1`（adaptive），并把 `-1` 同时写进全局 `stw_dev->swap_interval`，避免与 `stw_framebuffer::swap_interval == -1` 的“沿用全局”哨兵冲突；
+6. 应用在创建交换链之前调用 `wglSwapIntervalEXT()` 的情况由 `03` 填入的 `initial_swap_interval` 覆盖；没有当前上下文时设置也不会丢。
+
+**默认行为**：`DRI_CONF_WGL_SWAP_INTERVAL(1)`，所以未调用任何 swap interval 接口的应用默认拿 **FIFO（vsync on）**；GLFW 在创建上下文后会设 0/1，因此 Minecraft 之类跟随应用设置。
 
 行为：vsync 跟随应用。关掉时可能撕裂、帧率不设上限；开启时对齐 vblank，延迟约 +1 帧（FIFO + DWM）；adaptive（-1）在准时帧上对齐 vblank、迟到帧允许撕裂。有 SK 注入时 SK 会覆盖成 mailbox，此时本补丁主要收益是去掉多余的 Sleep。
 
@@ -138,7 +157,9 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 `u_thread_setname()` 整段在 `#if defined(HAVE_PTHREAD)` 里，Windows 上落到 `(void)name;`，所以 mesa 创建的所有线程（`gl`、`zfq` 等 util_queue 线程）都没有名字，调试器和 ETW 里只能看到模块 + 偏移。
 
-修复：加 `#elif DETECT_OS_WINDOWS` 分支，`MultiByteToWideChar` 转宽字符后调 `SetThreadDescription(GetCurrentThread(), ...)`（Win10 1607+；构建已定义 `_WIN32_WINNT=0x0A00`，mingw 头里有声明）。
+修复：加 `#elif DETECT_OS_WINDOWS` 分支，`MultiByteToWideChar` 转宽字符后调 `SetThreadDescription(GetCurrentThread(), ...)`。
+
+`SetThreadDescription` 是 Win10 1607+ 的导出，直接 import 会把 DLL 的**运行时下限**抬到 Win10（构建仍写 `min-windows-version=8`），所以用 `GetProcAddress(GetModuleHandleA("kernel32.dll"), ...)` 动态解析：Win8/8.1 上只是没有线程名，不会加载失败。
 
 另外把 `util_queue_init()` 拼进去的 `<process>:` 前缀去掉：`u_queue.h` 的 `name[14]` 是为 Linux 15 字节 comm 限制设计的（13 字符 + 2 位线程号），进程名过长时会被截断——例如 `gdrv` 队列在 javaw 下会拼成 `javaw.ex:gdrv0`。`SetThreadDescription` 没有长度限制，所以 Windows 分支取最后一个 `:` 之后的部分，最终名字是干净的 `gdrv0`、`gl0`、`zfq0`、`zcfq0`…。
 
@@ -152,7 +173,10 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 1. `stw_ext_context.c` 解析 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB`（`wglext.h:76`，`0x31B3`）；
 2. `stw_create_context_attribs()` 增加 `bool no_error` 参数，`02` 的判定变成 `no_error || MESA_NO_ERROR || mesa_no_error`；三个调用点全部更新：`stw_context.c`（DrvCreateContext）、`stw_ext_context.c`（wglCreateContextAttribsARB）、`egl_wgl.c`（EGL 的 WGL 驱动，传 `_EGLContext::NoError`，对应 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`）；
-3. 扩展字符串 advertise `WGL_ARB_create_context_no_error`，GLFW 的 `GLFW_CONTEXT_NO_ERROR` 之类才能走到这条路径。
+3. 扩展字符串 advertise `WGL_ARB_create_context_no_error`，GLFW 的 `GLFW_CONTEXT_NO_ERROR` 之类才能走到这条路径；
+4. EGL 侧 advertise `EGL_KHR_create_context_no_error`（`egl_wgl.c` 的 `wgl_initialize_impl()`），否则应用按规范查不到扩展就不会传 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`。
+
+Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，属另一件事。
 
 ---
 
@@ -160,9 +184,21 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 | 项目 | 方法 |
 |---|---|
-| glthread 是否生效 | 对比 `MESA_GLTHREAD=0/1` 的 1% low 与平均帧；或看进程里是否多出 worker 线程 |
+| 全部补丁可应用 | 按上面的 13 个（4 前置 + 9）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
+| glthread 是否生效 | 对比 `MESA_GLTHREAD=0/1` 的 1% low 与平均帧；或看进程里是否有 `gl0` 线程 |
+| 线程名 | `gl0` / `gdrv0` / `zfq0`（以及加载后的 `zcfq0`~`zcfq3`、`zcq0`） |
 | no_error 是否有收益 | 同一场景 `MESA_NO_ERROR=1` 对比 CPU 占用；出现任何渲染异常先关掉再排查 |
-| 构建是否干净 | 两个 patch 都可 `git apply --check`；`util/compiler.h` 的重复 include 是上游文件本身就有，与这两个补丁无关 |
+| vsync 语义 | MC 内切 VSync 开/关：开 → FPS 上限为刷新率、无撕裂；关 → 不设上限、可能撕裂 |
+| 构建是否干净 | `util/compiler.h` 的重复 include 是上游文件本身就有，与本系列无关 |
+
+---
+
+## 已知限制
+
+- `01` 的大小核禁用条件（`nr_big_cpus < 5`）在 Windows 上不生效：`nr_big_cpus` 只在 Linux 拓扑里填，Windows 恒 0；
+- `01` 不读 driconf 的 `mesa_glthread_app_profile`（DRI 会读），只认 `MESA_GLTHREAD` 环境变量与 CPU 门槛；
+- `02` 的 driconf 半边只对编译期静态表生效（见上）；
+- `build.cmd`（MSVC）尚未加入本系列的 apply 列表；需要 MSVC 构建时同步追加。
 
 ---
 
@@ -172,7 +208,7 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 | 方向 | 结论 |
 |---|---|
-| MAILBOX present mode | zink 的 Windows 分支被上游硬编码为 `VK_PRESENT_MODE_IMMEDIATE_KHR`（注释写着 "not hooked up yet"）。但 SK 注入时已经把 present mode 覆盖成 Mailbox，且 DXGI 交换链由 `nvoglv64!DrvPresentBuffers` 以 `FlipSequential` 创建，Vulkan 无法控制 swap effect |
+| MAILBOX present mode | 这里的“不采用”指**不要主动选 MAILBOX**：zink 原来硬编码 IMMEDIATE；SK 注入时已把 present mode 覆盖成 Mailbox，且 DXGI 交换链由 `nvoglv64!DrvPresentBuffers` 以 `FlipSequential` 创建，Vulkan 无法控制 swap effect。`07` 只在 `interval == 0` 且 IMMEDIATE 不可用时把 MAILBOX 当回退，不是默认行为 |
 | 队列优先级 / 上下文优先级 | zink 队列固定请求 `0.0f`；`VK_EXT_global_priority` 在 26.3 只被 radv/asahi/lavapipe 使用，zink 未引用；WGL 也没有任何优先级扩展，应用侧无入口 |
 | `GL_KHR_context_flush_control` | WGL 有枚举但 stw 未解析；单上下文应用收益为零 |
 | buffer age / partial update / `swap_buffers_with_damage` | 只有 GLX/EGL 有暴露途径（`GLX_EXT_buffer_age`、`EGL_EXT_buffer_age`、`EGL_KHR_partial_update`），WGL 无对应扩展，接上也无人可查询 |

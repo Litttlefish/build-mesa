@@ -1,8 +1,16 @@
 diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
-index 00c08f0..0a07bae 100644
+index 00c08f0..eb6ad7a 100644
 --- a/src/egl/drivers/wgl/egl_wgl.c
 +++ b/src/egl/drivers/wgl/egl_wgl.c
-@@ -451,7 +451,7 @@ wgl_create_context(_EGLDisplay *disp, _EGLConfig *conf, _EGLContext *share_list,
+@@ -274,6 +274,7 @@ wgl_initialize_impl(_EGLDisplay *disp, HDC hdc)
+       disp->Extensions.KHR_gl_colorspace = EGL_TRUE;
+ 
+    disp->Extensions.KHR_create_context = EGL_TRUE;
++   disp->Extensions.KHR_create_context_no_error = EGL_TRUE;
+ 
+    disp->Extensions.KHR_image_base = EGL_TRUE;
+    disp->Extensions.KHR_gl_renderbuffer_image = EGL_TRUE;
+@@ -451,7 +452,7 @@ wgl_create_context(_EGLDisplay *disp, _EGLConfig *conf, _EGLContext *share_list,
     wgl_ctx->ctx = stw_create_context_attribs(
        disp->PlatformDisplay, 0, shared, &wgl_dpy->base,
        wgl_ctx->base.ClientMajorVersion, wgl_ctx->base.ClientMinorVersion, flags,
