@@ -1,16 +1,8 @@
 diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
-index 6ddccee..4268cc1 100644
+index 6ddccee..80bd590 100644
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
-@@ -1,7 +1,6 @@
- #include "zink_batch.h"
- #include "zink_compiler.h"
- #include "zink_context.h"
--#include "zink_descriptors.h"
- #include "zink_program.h"
- #include "zink_program_state.hpp"
- #include "zink_query.h"
-@@ -265,7 +264,22 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum
+@@ -265,7 +265,22 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum
              VK_SHADER_STAGE_FRAGMENT_BIT,
           };
           /* always rebind all stages */
