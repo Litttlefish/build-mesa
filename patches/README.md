@@ -30,7 +30,7 @@ git -C . apply -p1 <path>\11-zink-disable-clientptr-windows.patch
 git -C . apply -p1 <path>\13-zink-skip-internal-separate.patch
 ```
 
-`02` 单独应用会失败（`stw_context.c` 上下文不匹配）。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
+`02` 单独应用会失败（`stw_context.c` 上下文不匹配）；如果只需要 `no_error`、不需要 glthread，可自行在 02 基础上补上 `util/u_debug.h` 的 include 单独使用。
 
 > 早期的 `03-uqueue-fence-fastpath.patch` 已撤回：Windows 在 `min-windows-version >= 8` 时走 FUTEX fence，其 `_util_queue_fence_wait` 本来就有原子快路径；原补丁改的是 `UTIL_QUEUE_FENCE_STANDARD` 分支，在本构建里是死代码。
 
@@ -223,11 +223,11 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 定位过程（详情见 `mesa-debug/README.md`）：
 
 - 描述符数据本身正确（`bda`/`range`/`ai_addr` 一致），Validation（含 sync + GPU-AV）无报错；
-- 独立 Vulkan 复现证明 NVIDIA 驱动对 db + set 4 / binding 129 形态正常；
 - zink 里 SSO 绘制在 `zink_draw.cpp` 直接 `CmdBindShadersEXT`，不建 pipeline（之前只搜 `*.c` 漏掉了这个 `.cpp`）；
-- 绑定对象确实是 separable 编译产物；最终 A/B 发现 `ZINK_DEBUG=nopc` 或“**internal shader 不做 separable 预编译**”都能修复。
+- 绑定对象确实是 separable 编译产物；`ZINK_DEBUG=nopc` 或“internal shader 不做 separable 预编译”都能修复；
+- 独立 Vulkan 复现（`mesa-debug/vk-repro/`，验证层零报错）最终证明：NVIDIA 驱动在 **SSO + descriptor buffer + `UNIFORM_TEXEL_BUFFER`** 组合下读出全零，普通 pipeline、UBO、常量 FS 都正常——根因在驱动，zink 只能规避。
 
-修复（13）：`gfx_shader_init_job()` 里加 `!zs->info.internal`，让驱动内部 shader（st_pbo/blit 等）跳过 separable 预编译，改走普通编译/程序级布局；应用自己的 shader 仍保留 shobj + db。历史 workaround（`ZINK_DESCRIPTORS=lazy`、`ZINK_DEBUG=noshobj`、可选补丁 12）不再需要，仅作记录。
+修复（13）：`gfx_shader_init_job()` 里对 **internal + 使用 `UNIFORM_TEXEL_BUFFER` binding + shobj** 的 shader 跳过 separable 预编译，使其退回完整程序路径（不使用 shader object 绘制），从而避开驱动 bug；应用 shader 和 blitter/clear 等其它 internal shader 的 shobj + db 路径不受影响。历史 workaround（`ZINK_DESCRIPTORS=lazy`、`ZINK_DEBUG=noshobj`、可选补丁 12）不再需要，仅作记录。
 
 ---
 
