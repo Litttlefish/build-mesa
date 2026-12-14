@@ -103,7 +103,6 @@ if not exist winflexbison (
 )
 
 if not exist "%SRC%\NUL" call :fetch_mesa || exit /b 1
-if not exist "%SRC%\subprojects\libzstd\meson.build" call :fetch_zstd || exit /b 1
 
 rem  Source patches, compiler independent.  Re-applying to an already patched
 rem  tree is a no-op.
@@ -149,7 +148,6 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles1=enabled ^
     -Dgles2=enabled ^
     -Dshader-cache=enabled ^
-    -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
     -Dc_link_args="-flto=thin -Wl,--fat-lto-objects -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--as-needed" ^
@@ -174,7 +172,6 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles1=enabled ^
     -Dgles2=enabled ^
     -Dshader-cache=enabled ^
-    -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
     -Dc_link_args="-flto=thin -Wl,--fat-lto-objects -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--as-needed" ^
@@ -221,24 +218,6 @@ if /i not "%HASH%"=="%MESA_SHA256%" (
 )
 echo Unpacking %TARBALL%
 tar.exe -xf "%TARBALL%" || exit /b 1
-exit /b 0
-
-:fetch_zstd
-set "ZSTD_VERSION=1.5.7"
-set "ZSTD_TAR=zstd-%ZSTD_VERSION%.tar.gz"
-set "ZSTD_DIR=%CD%\zstd-%ZSTD_VERSION%"
-if not exist "%ZSTD_DIR%\lib\zstd.h" (
-   if not exist "%ZSTD_TAR%" (
-    echo Downloading %ZSTD_TAR%
-    curl.exe -sfLo "%ZSTD_TAR%" "https://github.com/facebook/zstd/archive/refs/tags/v%ZSTD_VERSION%.tar.gz" || exit /b 1
-  )
-  if exist "%ZSTD_DIR%" rd /s /q "%ZSTD_DIR%"
-  tar.exe -xf "%ZSTD_TAR%" || exit /b 1
-)
-if not exist "%SRC%\subprojects\libzstd" mkdir "%SRC%\subprojects\libzstd" || exit /b 1
-if not exist "%SRC%\subprojects\libzstd\lib" xcopy /E /I /Y /Q "%ZSTD_DIR%\lib" "%SRC%\subprojects\libzstd\lib" >nul || exit /b 1
-copy /Y "meson\zstd-meson.build" "%SRC%\subprojects\libzstd\meson.build" >nul || exit /b 1
-echo   zstd %ZSTD_VERSION% source ready
 exit /b 0
 
 rem ---------------------------------------------------------------
