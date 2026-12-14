@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/zink/zink_compiler.c b/src/gallium/drivers/zink/zink_compiler.c
-index 4bb05a4..61e17ed 100644
+index 4bb05a4..10ab329 100644
 --- a/src/gallium/drivers/zink/zink_compiler.c
 +++ b/src/gallium/drivers/zink/zink_compiler.c
 @@ -28,6 +28,7 @@
@@ -10,7 +10,28 @@ index 4bb05a4..61e17ed 100644
  #include "nir_to_spirv/nir_to_spirv.h"
  
  #include "pipe/p_state.h"
-@@ -4139,6 +4140,20 @@ zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shad
+@@ -3618,8 +3619,19 @@ zink_shader_spirv_compile(struct zink_screen *screen, struct zink_shader *zs, st
+    struct zink_shader_object obj = {0};
+    if (!can_shobj || !screen->info.have_EXT_shader_object)
+       ret = VKSCR(CreateShaderModule)(screen->dev, &smci, NULL, &obj.mod);
+-   else
++   else {
++      if (debug_get_bool_option("ZINK_DB_PIPE_DEBUG", false)) {
++         static unsigned dbg_sc;
++         if (dbg_sc < 32) {
++            dbg_sc++;
++            mesa_loge("ZINK_DB_PIPE: create stage=%u internal=%u pg=%p prec_dsl=%p setCount=%u set[stage]=%p",
++                      zs->info.stage, zs->info.internal, (void *)pg, (void *)zs->precompile.dsl,
++                      sci.setLayoutCount,
++                      sci.setLayoutCount ? (void *)sci.pSetLayouts[zink_descriptor_stage_idx(zs->info.stage)] : NULL);
++         }
++      }
+       ret = VKSCR(CreateShadersEXT)(screen->dev, 1, &sci, NULL, &obj.obj);
++   }
+    ASSERTED bool success = zink_screen_handle_vkresult(screen, ret);
+    assert(success);
+    return obj;
+@@ -4139,6 +4151,20 @@ zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shad
        }
     }
  
@@ -31,7 +52,7 @@ index 4bb05a4..61e17ed 100644
     NIR_PASS(_, nir, add_derefs);
     NIR_PASS(_, nir, nir_lower_fragcolor, nir->info.fs.color_is_dual_source ? 1 : 8);
     if (key) {
-@@ -4351,6 +4366,20 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
+@@ -4351,6 +4377,20 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
        default: break;
        }
     }
@@ -200,6 +221,27 @@ index 1b0f20f..3922537 100644
        }
        /* templates are indexed by the set id, so increment type by 1
           * (this is effectively an optimization of indirecting through screen->desc_set_id)
+diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
+index 6ddccee..c74b6dc 100644
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -265,6 +265,16 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum
+             VK_SHADER_STAGE_FRAGMENT_BIT,
+          };
+          /* always rebind all stages */
++         if (debug_get_bool_option("ZINK_DB_PIPE_DEBUG", false)) {
++            for (unsigned dbi = 0; dbi < ZINK_GFX_SHADER_COUNT; dbi++) {
++               struct zink_shader *dbs = ctx->curr_program->shaders[dbi];
++               mesa_loge("ZINK_DB_PIPE: draw stage=%u obj=%p shader=%p prec_dsl=%p base_dsl=%p layout=%p",
++                         dbi, (void *)(uintptr_t)ctx->curr_program->objects[dbi], (void *)dbs,
++                         dbs ? (void *)dbs->precompile.dsl : NULL,
++                         (void *)ctx->curr_program->base.dsl[dbi],
++                         (void *)ctx->curr_program->base.layout);
++            }
++         }
+          VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages, ctx->curr_program->objects);
+          if (screen->info.have_EXT_mesh_shader) {
+             /* must always unbind mesh stages */
 diff --git a/src/gallium/drivers/zink/zink_pipeline.c b/src/gallium/drivers/zink/zink_pipeline.c
 index 9f73abe..e4a15da 100644
 --- a/src/gallium/drivers/zink/zink_pipeline.c
