@@ -200,3 +200,42 @@ index 1b0f20f..3922537 100644
        }
        /* templates are indexed by the set id, so increment type by 1
           * (this is effectively an optimization of indirecting through screen->desc_set_id)
+diff --git a/src/gallium/drivers/zink/zink_pipeline.c b/src/gallium/drivers/zink/zink_pipeline.c
+index 9f73abe..a0619aa 100644
+--- a/src/gallium/drivers/zink/zink_pipeline.c
++++ b/src/gallium/drivers/zink/zink_pipeline.c
+@@ -410,7 +410,16 @@ zink_create_gfx_pipeline(struct zink_screen *screen,
+       shader_stages[num_stages++] = stage;
+    }
+    assert(num_stages > 0);
+-
++   if (debug_get_bool_option("ZINK_DB_PIPE_DEBUG", false)) {
++      for (int i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
++         if (!(prog->stages_present & BITFIELD_BIT(i)))
++            continue;
++         const void *pc = prog->shaders[i] ? (const void *)prog->shaders[i]->precompile.obj.spirv : NULL;
++         mesa_loge("ZINK_DB_PIPE: stage=%d objs_spirv=%p precompile_spirv=%p same=%d mod=%p",
++                   i, (const void *)objs[i].spirv, pc,
++                   (int)((const void *)objs[i].spirv == pc), (void *)(uintptr_t)objs[i].mod);
++      }
++   }
+    pci.pStages = shader_stages;
+    pci.stageCount = num_stages;
+ 
+diff --git a/src/gallium/drivers/zink/zink_program.c b/src/gallium/drivers/zink/zink_program.c
+index 5f8d93e..f510fa7 100644
+--- a/src/gallium/drivers/zink/zink_program.c
++++ b/src/gallium/drivers/zink/zink_program.c
+@@ -1536,7 +1536,11 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
+       prog->base.dsl[screen->desc_set_id[ZINK_DESCRIPTOR_BINDLESS]] = screen->bindless_layout;
+    }
+    prog->base.layout = zink_pipeline_layout_create(screen, prog->base.dsl, prog->base.num_dsl, false, VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT);
+-
++   if (debug_get_bool_option("ZINK_DB_PIPE_DEBUG", false)) {
++      for (unsigned i = 0; i < prog->base.num_dsl; i++)
++         if (prog->base.dsl[i])
++            mesa_loge("ZINK_DB_PIPE: layout set=%u dsl=%p", i, (void *)prog->base.dsl[i]);
++   }
+    prog->last_variant_hash = is_mesh ? ctx->gfx_pipeline_state.mesh_optimal_key : ctx->gfx_pipeline_state.optimal_key;
+ 
+    if (!screen->info.have_EXT_shader_object) {
