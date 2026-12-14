@@ -1,0 +1,54 @@
+diff --git a/src/gallium/drivers/zink/zink_program.c b/src/gallium/drivers/zink/zink_program.c
+index 5f8d93e..34a4994 100644
+--- a/src/gallium/drivers/zink/zink_program.c
++++ b/src/gallium/drivers/zink/zink_program.c
+@@ -2516,6 +2516,16 @@ gfx_program_precompile_job(void *data, void *gdata, int thread_index)
+    zink_screen_update_pipeline_cache(screen, &prog->base, true);
+ }
+ 
++static bool
++zink_shader_uses_uniform_texel_buffer(const struct zink_shader *zs)
++{
++   for (unsigned i = 0; i < zs->num_bindings[ZINK_DESCRIPTOR_TYPE_SAMPLER_VIEW]; i++) {
++      if (zs->bindings[ZINK_DESCRIPTOR_TYPE_SAMPLER_VIEW][i].type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER)
++         return true;
++   }
++   return false;
++}
++
+ static void
+ zink_link_gfx_shader(struct pipe_context *pctx, void **shaders)
+ {
+@@ -2572,10 +2582,21 @@ zink_link_gfx_shader(struct pipe_context *pctx, void **shaders)
+       print_pipeline_stats(screen, pipeline, &ctx->dbg);
+       VKSCR(DestroyPipeline)(screen->dev, pipeline, NULL);
+    } else {
+-      if (zink_screen(pctx->screen)->info.have_EXT_shader_object)
+-         prog->base.uses_shobj = ((zshaders[MESA_SHADER_VERTEX] && !zshaders[MESA_SHADER_VERTEX]->info.view_mask) ||
++      if (zink_screen(pctx->screen)->info.have_EXT_shader_object) {
++         bool uses_texel_buffer = false;
++         if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB) {
++            for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
++               if (zshaders[i] && zink_shader_uses_uniform_texel_buffer(zshaders[i])) {
++                  uses_texel_buffer = true;
++                  break;
++               }
++            }
++         }
++         prog->base.uses_shobj = !uses_texel_buffer &&
++                                 ((zshaders[MESA_SHADER_VERTEX] && !zshaders[MESA_SHADER_VERTEX]->info.view_mask) ||
+                                   (zshaders[MESA_SHADER_MESH] && !zshaders[MESA_SHADER_MESH]->info.view_mask)) &&
+                                  !BITSET_TEST(zshaders[MESA_SHADER_FRAGMENT]->info.system_values_read, SYSTEM_VALUE_SAMPLE_MASK_IN);
++      }
+       if (zink_debug & ZINK_DEBUG_NOBGC) {
+          gfx_program_precompile_job(prog, pctx->screen, 0);
+       } else {
+@@ -2616,6 +2637,8 @@ gfx_shader_init_job(void *data, void *gdata, int thread_index)
+       return;
+    }
+    if (zs->info.separate_shader && zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB &&
++      !(screen->info.have_EXT_shader_object &&
++        zink_shader_uses_uniform_texel_buffer(zs)) &&
+       (screen->info.have_EXT_shader_object ||
+       (screen->info.have_EXT_graphics_pipeline_library && (zs->info.stage == MESA_SHADER_FRAGMENT || zs->info.stage == MESA_SHADER_VERTEX || zs->info.stage == MESA_SHADER_MESH)))) {
+       /* sample shading can't precompile */

@@ -27,7 +27,7 @@ git -C . apply -p1 <path>\08-util-thread-names.patch
 git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 git -C . apply -p1 <path>\10-win-thread-priorities.patch
 git -C . apply -p1 <path>\11-zink-disable-clientptr-windows.patch
-git -C . apply -p1 <path>\13-zink-skip-internal-separate.patch
+git -C . apply -p1 <path>\13-zink-avoid-texel-buffer-sso.patch
 ```
 
 `02` 单独应用会失败（`stw_context.c` 上下文不匹配）；如果只需要 `no_error`、不需要 glthread，可自行在 02 基础上补上 `util/u_debug.h` 的 include 单独使用。
@@ -227,7 +227,7 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 - 绑定对象确实是 separable 编译产物；`ZINK_DEBUG=nopc` 或“internal shader 不做 separable 预编译”都能修复；
 - 独立 Vulkan 复现（`mesa-debug/vk-repro/`，验证层零报错）最终证明：NVIDIA 驱动在 **SSO + descriptor buffer + `UNIFORM_TEXEL_BUFFER`** 组合下读出全零，普通 pipeline、UBO、常量 FS 都正常——根因在驱动，zink 只能规避。
 
-修复（13）：`gfx_shader_init_job()` 里对 **internal + 使用 `UNIFORM_TEXEL_BUFFER` binding + shobj** 的 shader 跳过 separable 预编译，使其退回完整程序路径（不使用 shader object 绘制），从而避开驱动 bug；应用 shader 和 blitter/clear 等其它 internal shader 的 shobj + db 路径不受影响。历史 workaround（`ZINK_DESCRIPTORS=lazy`、`ZINK_DEBUG=noshobj`、可选补丁 12）不再需要，仅作记录。
+修复（13）：在 **shobj + db** 下排除使用 `UNIFORM_TEXEL_BUFFER` binding 的 shader 的 SSO 路径：`gfx_shader_init_job()` 对这类 shader 跳过 separable 预编译（separable program 因此回退到完整程序路径），`zink_link_gfx_shader()` 也不给包含这类 shader 的 linked program 设置 `uses_shobj`。其它 shader 的 shobj + db 路径不受影响；应用 shader 若使用 buffer texture 也一并被保护。历史 workaround（`ZINK_DESCRIPTORS=lazy`、`ZINK_DEBUG=noshobj`、可选补丁 12）不再需要，仅作记录。
 
 ---
 
