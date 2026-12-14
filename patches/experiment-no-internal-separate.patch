@@ -1,0 +1,18 @@
+diff --git a/src/gallium/drivers/zink/zink_program.c b/src/gallium/drivers/zink/zink_program.c
+index 5f8d93e..324b3e5 100644
+--- a/src/gallium/drivers/zink/zink_program.c
++++ b/src/gallium/drivers/zink/zink_program.c
+@@ -2616,10 +2616,13 @@ gfx_shader_init_job(void *data, void *gdata, int thread_index)
+       return;
+    }
+    if (zs->info.separate_shader && zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB &&
++       !(zs->info.internal && debug_get_bool_option("ZINK_NO_INTERNAL_SEPARATE", false)) &&
+       (screen->info.have_EXT_shader_object ||
+       (screen->info.have_EXT_graphics_pipeline_library && (zs->info.stage == MESA_SHADER_FRAGMENT || zs->info.stage == MESA_SHADER_VERTEX || zs->info.stage == MESA_SHADER_MESH)))) {
+       /* sample shading can't precompile */
+       if (zs->info.stage != MESA_SHADER_FRAGMENT || !zs->info.fs.uses_sample_shading)
++         if (debug_get_bool_option("ZINK_DB_PIPE_DEBUG", false))
++            mesa_loge("ZINK_DB_SEP: stage=%d internal=%d precompile", zs->info.stage, zs->info.internal);
+          precompile_separate_shader(zs, screen);
+    }
+    ralloc_free(zs->nir);
