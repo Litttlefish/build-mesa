@@ -1,0 +1,36 @@
+diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
+index 6ddccee..4268cc1 100644
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -1,7 +1,6 @@
+ #include "zink_batch.h"
+ #include "zink_compiler.h"
+ #include "zink_context.h"
+-#include "zink_descriptors.h"
+ #include "zink_program.h"
+ #include "zink_program_state.hpp"
+ #include "zink_query.h"
+@@ -265,7 +264,22 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum
+             VK_SHADER_STAGE_FRAGMENT_BIT,
+          };
+          /* always rebind all stages */
+-         VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages, ctx->curr_program->objects);
++         if (debug_get_bool_option("ZINK_SHOBJ_FIX", false)) {
++            VkShaderEXT dbg_objs[ZINK_GFX_SHADER_COUNT];
++            for (unsigned i = 0; i < ZINK_GFX_SHADER_COUNT; i++) {
++               dbg_objs[i] = ctx->curr_program->objects[i];
++               if (ctx->curr_program->shaders[i] && ctx->curr_program->shaders[i]->precompile.obj.obj)
++                  dbg_objs[i] = ctx->curr_program->shaders[i]->precompile.obj.obj;
++               if (debug_get_bool_option("ZINK_DB_SHOBJ_DEBUG", false))
++                  mesa_loge("ZINK_SHOBJ: stage=%u prog_obj=%p precompile_obj=%p used=%p",
++                            i, (void *)(uintptr_t)ctx->curr_program->objects[i],
++                            (void *)(uintptr_t)(ctx->curr_program->shaders[i] ? ctx->curr_program->shaders[i]->precompile.obj.obj : 0),
++                            (void *)(uintptr_t)dbg_objs[i]);
++            }
++            VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages, dbg_objs);
++         } else {
++            VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages, ctx->curr_program->objects);
++         }
+          if (screen->info.have_EXT_mesh_shader) {
+             /* must always unbind mesh stages */
+             VkShaderStageFlagBits mesh_stages[] = {
