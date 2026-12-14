@@ -305,6 +305,9 @@ git.exe apply --directory=mesa-%MESA_VERSION% patches\06-zink-cache-key-build-id
 git.exe apply --directory=mesa-%MESA_VERSION% patches\07-zink-vblank-present.patch || exit /b 1
 git.exe apply --directory=mesa-%MESA_VERSION% patches\08-util-thread-names.patch || exit /b 1
 git.exe apply --directory=mesa-%MESA_VERSION% patches\09-wgl-no-error-attribute.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches\10-win-thread-priorities.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches\11-zink-disable-clientptr-windows.patch || exit /b 1
+git.exe apply --directory=mesa-%MESA_VERSION% patches\13-zink-skip-internal-separate.patch || exit /b 1
 
 rd /s /q mesa-build-%MESA_ARCH% 1>nul 2>nul
 meson.exe setup ^
