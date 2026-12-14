@@ -1,6 +1,6 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **11 个补丁**，依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
+面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **12 个补丁**（`01`–`11` 与 `13`；`12` 是历史 workaround，留在 `mesa-debug/` 作记录），依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
 
 ```
 gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.patch → windows-shader-cache-db.patch
@@ -11,7 +11,7 @@ gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.pa
 - `01 → 02`：`02` 复用 `01` 引入的 `util/u_debug.h`；
 - `01 + 02 → 09`：`09` 改的 `stw_context.c` 区域来自 `02`；
 - `03 → 07`：`07` 依赖 `03` 填的 `initial_swap_interval`（否则是栈垃圾）；
-- `04`、`05`、`06`、`08`、`10`、`11` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
+- `04`、`05`、`06`、`08`、`10`、`11`、`13` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
 - `07` 与 `01` 没有强制顺序（改同一个文件的不同区域），实测单独应用也成功。
 
 ```bat
@@ -27,6 +27,7 @@ git -C . apply -p1 <path>\08-util-thread-names.patch
 git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 git -C . apply -p1 <path>\10-win-thread-priorities.patch
 git -C . apply -p1 <path>\11-zink-disable-clientptr-windows.patch
+git -C . apply -p1 <path>\13-zink-skip-internal-separate.patch
 ```
 
 `02` 单独应用会失败（`stw_context.c` 上下文不匹配）。如果只需要 `no_error`、不需要 glthread，用 `mesa-no-error/stw-no-error.patch`（自带 include）。
@@ -215,14 +216,18 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 
 ---
 
-## 已知问题（暂不修复）
+## 已修复：shobj + db 下 PBO 纹理上传全零（13）
 
-zink 在 **shader object + descriptor buffer** 组合下，PBO 纹理上传（Mesa `st_TexSubImage()` → `try_pbo_upload()`，即 RenderPearl 的 `copyBufferToTexture`）会静默失效，纹理保持全零。游戏里的表现是 MC 26.3 主菜单全景背景黑屏（其他纹理正常），最小复现是 `cube_test.exe --pbo2d` / `--pbo` 读回全 0。
+原先 zink 在 **shader object + descriptor buffer** 下，PBO 纹理上传（Mesa `st_TexSubImage()` → `try_pbo_upload()`，即 RenderPearl 的 `copyBufferToTexture`）会静默失效，纹理全零；MC 26.3 表现为主菜单全景黑屏。最小复现是 `cube_test.exe --pbo2d` / `--pbo` 读回全 0。
 
-- 排除项：描述符数据本身正确（`bda`/`range`/`ai_addr` 一致）、`glFinish`/像素存储设置无关、glthread 无关；把 binding 偏移全部归零的对照实验也失败，说明不是简单的编号打包问题。
-- 规避：`ZINK_DESCRIPTORS=lazy`（保留 shobj，放弃 db）或 `ZINK_DEBUG=noshobj`（保留 db，放弃 shobj）。
-- 可选补丁：`mesa-debug/optional-12-zink-db-disable-shobj.patch` 会在 db 模式下自动关闭 shobj（`ZINK_SHOBJ_DB=1` 可回退），需要时再打。
-- 上游 issue 草稿与调试补丁见 `mesa-debug/`。
+定位过程（详情见 `mesa-debug/README.md`）：
+
+- 描述符数据本身正确（`bda`/`range`/`ai_addr` 一致），Validation（含 sync + GPU-AV）无报错；
+- 独立 Vulkan 复现证明 NVIDIA 驱动对 db + set 4 / binding 129 形态正常；
+- zink 里 SSO 绘制在 `zink_draw.cpp` 直接 `CmdBindShadersEXT`，不建 pipeline（之前只搜 `*.c` 漏掉了这个 `.cpp`）；
+- 绑定对象确实是 separable 编译产物；最终 A/B 发现 `ZINK_DEBUG=nopc` 或“**internal shader 不做 separable 预编译**”都能修复。
+
+修复（13）：`gfx_shader_init_job()` 里加 `!zs->info.internal`，让驱动内部 shader（st_pbo/blit 等）跳过 separable 预编译，改走普通编译/程序级布局；应用自己的 shader 仍保留 shobj + db。历史 workaround（`ZINK_DESCRIPTORS=lazy`、`ZINK_DEBUG=noshobj`、可选补丁 12）不再需要，仅作记录。
 
 ---
 
@@ -230,7 +235,7 @@ zink 在 **shader object + descriptor buffer** 组合下，PBO 纹理上传（Me
 
 | 项目 | 方法 |
 |---|---|
-| 全部补丁可应用 | 按上面的 15 个（4 前置 + 11）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
+| 全部补丁可应用 | 按上面的 16 个（4 前置 + 11 + 13）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
 | glthread 是否生效 | 对比 `MESA_GLTHREAD=0/1` 的 1% low 与平均帧；或看进程里是否有 `gl0` 线程 |
 | 线程名 | `gl0` / `gdrv0` / `zfq0`（以及加载后的 `zcfq0`~`zcfq3`、`zcq0`） |
 | no_error 是否有收益 | 同一场景 `MESA_NO_ERROR=1` 对比 CPU 占用；出现任何渲染异常先关掉再排查 |
