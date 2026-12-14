@@ -215,11 +215,22 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 
 ---
 
+## 已知问题（暂不修复）
+
+zink 在 **shader object + descriptor buffer** 组合下，PBO 纹理上传（Mesa `st_TexSubImage()` → `try_pbo_upload()`，即 RenderPearl 的 `copyBufferToTexture`）会静默失效，纹理保持全零。游戏里的表现是 MC 26.3 主菜单全景背景黑屏（其他纹理正常），最小复现是 `cube_test.exe --pbo2d` / `--pbo` 读回全 0。
+
+- 排除项：描述符数据本身正确（`bda`/`range`/`ai_addr` 一致）、`glFinish`/像素存储设置无关、glthread 无关；把 binding 偏移全部归零的对照实验也失败，说明不是简单的编号打包问题。
+- 规避：`ZINK_DESCRIPTORS=lazy`（保留 shobj，放弃 db）或 `ZINK_DEBUG=noshobj`（保留 db，放弃 shobj）。
+- 可选补丁：`mesa-debug/optional-12-zink-db-disable-shobj.patch` 会在 db 模式下自动关闭 shobj（`ZINK_SHOBJ_DB=1` 可回退），需要时再打。
+- 上游 issue 草稿与调试补丁见 `mesa-debug/`。
+
+---
+
 ## 验证方法
 
 | 项目 | 方法 |
 |---|---|
-| 全部补丁可应用 | 按上面的 13 个（4 前置 + 9）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
+| 全部补丁可应用 | 按上面的 15 个（4 前置 + 11）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
 | glthread 是否生效 | 对比 `MESA_GLTHREAD=0/1` 的 1% low 与平均帧；或看进程里是否有 `gl0` 线程 |
 | 线程名 | `gl0` / `gdrv0` / `zfq0`（以及加载后的 `zcfq0`~`zcfq3`、`zcq0`） |
 | no_error 是否有收益 | 同一场景 `MESA_NO_ERROR=1` 对比 CPU 占用；出现任何渲染异常先关掉再排查 |

@@ -121,6 +121,8 @@ call :apply patches\08-util-thread-names.patch || exit /b 1
 call :apply patches\09-wgl-no-error-attribute.patch || exit /b 1
 call :apply patches\10-win-thread-priorities.patch || exit /b 1
 call :apply patches\11-zink-disable-clientptr-windows.patch || exit /b 1
+call :apply patches\zink-db-tbo-debug.patch || exit /b 1
+call :apply patches\zink-db-desc-debug.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 

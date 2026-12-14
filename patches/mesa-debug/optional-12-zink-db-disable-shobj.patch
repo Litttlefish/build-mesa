@@ -1,0 +1,23 @@
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index d05df40..2ae75ff 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3893,6 +3893,18 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+       screen->base_descriptor_size = MAX4(screen->db_size[0], screen->db_size[1], screen->db_size[2], screen->db_size[3]);
+    }
+ 
++   if (zink_descriptor_mode == ZINK_DESCRIPTOR_MODE_DB &&
++       screen->info.have_EXT_shader_object &&
++       !debug_get_bool_option("ZINK_SHOBJ_DB", false)) {
++      /* WORKAROUND: shader objects + descriptor buffers silently break PBO
++       * texture uploads (st_TexSubImage -> try_pbo_upload), leaving the
++       * texture zeroed.  Repro: cube_test --pbo / --pbo2d with
++       * ZINK_DESCRIPTORS=db; works with ZINK_DEBUG=noshobj or
++       * ZINK_DESCRIPTORS=lazy.  Set ZINK_SHOBJ_DB=1 to restore shader
++       * objects for testing. */
++      screen->info.have_EXT_shader_object = false;
++   }
++
+    simple_mtx_init(&screen->free_batch_states_lock, mtx_plain);
+    simple_mtx_init(&screen->submit_lock, mtx_plain);
+    simple_mtx_init(&screen->active_batch_states_lock, mtx_plain);
