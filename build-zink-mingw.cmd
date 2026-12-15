@@ -124,7 +124,6 @@ call :apply patches\11-zink-disable-clientptr-windows.patch || exit /b 1
 call :apply patches\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\experiment-zink-lazy-barrier.patch || exit /b 1
 call :apply patches\experiment-zink-swapchain-acquire-stage.patch || exit /b 1
-call :apply patches\experiment-zink-host-visible-barrier.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 
