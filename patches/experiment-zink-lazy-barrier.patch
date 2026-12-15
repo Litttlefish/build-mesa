@@ -111,16 +111,3 @@ index 884444d..7787c76 100644
     }
     ctx->memory_barrier = 0;
  }
-@@ -4880,7 +4890,11 @@ zink_memory_barrier(struct pipe_context *pctx, unsigned flags)
-       /* TODO: this should flush all persistent buffers in use as I think */
-       flags &= ~PIPE_BARRIER_MAPPED_BUFFER;
-    }
--   ctx->memory_barrier = flags;
-+   /* Accumulate barriers until the next draw/dispatch instead of replacing the
-+    * previous request.  The barrier is still emitted lazily by
-+    * zink_flush_memory_barrier().
-+    */
-+   ctx->memory_barrier |= flags;
- }
- 
- static void
