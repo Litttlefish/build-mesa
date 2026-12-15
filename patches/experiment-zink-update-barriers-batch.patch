@@ -75,11 +75,11 @@ index 7db11d6..34ffd02 100644
 +         NULL,
 +         0,
 +         memory_count,
-+         batch->memory_barriers.data,
++         (const VkMemoryBarrier2 *)batch->memory_barriers.data,
 +         0,
 +         NULL,
 +         image_count,
-+         batch->image_barriers.data
++         (const VkImageMemoryBarrier2 *)batch->image_barriers.data
 +      };
 +      VKCTX(CmdPipelineBarrier2)(batch->cmdbuf, &dep);
 +   }
