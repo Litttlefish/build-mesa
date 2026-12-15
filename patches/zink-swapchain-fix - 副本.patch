@@ -1,0 +1,112 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 64cafb7..c096dee 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -24,6 +24,8 @@
+ 
+ #include "util/detect_os.h"
+ 
++#include <stdlib.h>
++
+ #include "zink_context.h"
+ #include "zink_screen.h"
+ #include "zink_surface.h"
+@@ -60,6 +62,58 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+ #endif
+ }
+ 
++bool
++zink_kopper_is_dummy_win32_window(const struct kopper_loader_info *info)
++{
++#ifdef VK_USE_PLATFORM_WIN32_KHR
++   const VkWin32SurfaceCreateInfoKHR *win32 =
++      (const VkWin32SurfaceCreateInfoKHR *)&info->bos;
++
++   if (!win32->hwnd || !IsWindow (win32->hwnd))
++      return false;
++
++   wchar_t cls[64] = {0};
++   if (RealGetWindowClassW (win32->hwnd, cls, 63) <= 0)
++      return false;
++
++   wchar_t title[128] = {0};
++   InternalGetWindowText (win32->hwnd, title, 127);
++
++   if (getenv ("ZINK_DUMMY_DEBUG")) {
++      RECT rect = {0};
++      GetWindowRect (win32->hwnd, &rect);
++      mesa_loge ("zink drawable: hwnd=%p class='%ls' title='%ls' visible=%d rect=%ldx%ld",
++                 win32->hwnd, cls, title, IsWindowVisible (win32->hwnd),
++                 (long) (rect.right - rect.left), (long) (rect.bottom - rect.top));
++   }
++
++   if (!_wcsicmp (cls, L"GLFW3 Helper"))
++      return true;
++
++   if (!wcsncmp (cls, L"GLFW", 4)) {
++      if (!_wcsicmp (title, L"GLFW message window"))
++         return true;
++   }
++
++   /* A window that explicitly names itself a hidden utility window is never
++    * presented to, regardless of its class or visibility (e.g. the
++    * "Minecraft - <mod> OpenGL Hidden Utility Window" one some mods create
++    * for their offscreen context). */
++   if (wcsstr (title, L"Hidden Utility Window"))
++      return true;
++
++   /* SDL creates a number of hidden helper windows with the class "SDL_app"
++    * (initialization, Vulkan probing and utility windows).  They are never
++    * presented to, and the real application window is visible by the time
++    * its first swapchain is created. */
++   if (!IsWindowVisible (win32->hwnd) && !_wcsicmp (cls, L"SDL_app"))
++      return true;
++   #else
++   (void) info;
++#endif
++   return false;
++}
++
+ static void
+ init_dt_type(struct kopper_displaytarget *cdt)
+ {
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index 95fbcf9..80a9861 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -197,6 +197,8 @@ void
+ zink_kopper_prune_batch_usage(struct kopper_displaytarget *cdt, const struct zink_batch_usage *u);
+ void
+ zink_kopper_set_readback_needs_update(struct zink_resource *res);
++bool
++zink_kopper_is_dummy_win32_window(const struct kopper_loader_info *info);
+ 
+ #ifdef __cplusplus
+ }
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 0de19b3..abcca4e 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -2057,7 +2057,21 @@ zink_resource_create_drawable(struct pipe_screen *pscreen,
+                               const struct pipe_resource *templ,
+                               const void *loader_private)
+ {
+-   return resource_create(pscreen, templ, NULL, 0, NULL, 0, loader_private, NULL);
++   struct pipe_resource local_templ  = *templ;
++   const void *lp = loader_private;
++   if (lp) {
++      if (local_templ.bind & PIPE_BIND_DISPLAY_TARGET) {
++         if (zink_kopper_is_dummy_win32_window (lp)) {
++            local_templ.bind &= ~PIPE_BIND_DISPLAY_TARGET;
++            lp = NULL;
++         }
++      } else {
++         struct zink_resource *back = (void *)lp;
++         if (!back->obj || !back->obj->dt)
++            lp = NULL;
++      }
++   }
++   return resource_create (pscreen, &local_templ, NULL, 0, NULL, 0, lp, NULL);
+ }
+ 
+ static bool

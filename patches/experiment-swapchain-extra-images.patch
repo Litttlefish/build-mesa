@@ -1,0 +1,21 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 3f613e2..f241442 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -404,7 +404,15 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+       cswap->scci.clipped = VK_TRUE;
+    }
+    cswap->scci.presentMode = cdt->present_mode;
+-   cswap->scci.minImageCount = cdt->caps.minImageCount;
++   unsigned min_image_count = cdt->caps.minImageCount;
++   const char *extra_images = getenv("ZINK_SWAPCHAIN_EXTRA_IMAGES");
++   if (extra_images) {
++      unsigned extra = (unsigned)strtoul(extra_images, NULL, 10);
++      min_image_count += extra;
++      if (cdt->caps.maxImageCount != 0 && min_image_count > cdt->caps.maxImageCount)
++         min_image_count = cdt->caps.maxImageCount;
++   }
++   cswap->scci.minImageCount = min_image_count;
+    cswap->scci.preTransform = cdt->caps.currentTransform;
+    if (cdt->formats[1])
+       cswap->scci.pNext = &cdt->format_list;
