@@ -1,0 +1,111 @@
+diff --git a/src/gallium/drivers/zink/zink_draw.cpp b/src/gallium/drivers/zink/zink_draw.cpp
+index 6ddccee..341d966 100644
+--- a/src/gallium/drivers/zink/zink_draw.cpp
++++ b/src/gallium/drivers/zink/zink_draw.cpp
+@@ -649,12 +649,14 @@ zink_draw(struct pipe_context *pctx,
+       }
+    }
+ 
++   zink_barrier_batch_begin(ctx);
+    barrier_draw_buffers(ctx, dinfo, dindirect, index_buffer);
+    if (unlikely(ctx->vertex_buffers_unowned) && !DRAW_STATE && (BATCH_CHANGED || ctx->vertex_buffers_dirty))
+       barrier_unowned_vertex_buffers(ctx, ctx->vertex_buffers, ctx->vertex_buffers_count, false);
+    /* this may re-emit draw buffer barriers, but such synchronization is harmless */
+    if (!ctx->blitting)
+       zink_update_barriers(ctx, false, index_buffer, dindirect ? dindirect->buffer : NULL, dindirect ? dindirect->indirect_draw_count : NULL);
++   zink_barrier_batch_end(ctx);
+ 
+    /* ensure synchronization between doing streamout with counter buffer
+     * and using counter buffer for indirect draw
+@@ -1072,6 +1074,7 @@ zink_draw_mesh_tasks(struct pipe_context *pctx, const struct pipe_grid_info *inf
+       zink_rebind_all_images(ctx);
+    }
+ 
++   zink_barrier_batch_begin(ctx);
+    if (info->indirect) {
+       check_buffer_barrier(ctx, info->indirect,
+                            VK_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+@@ -1080,6 +1083,7 @@ zink_draw_mesh_tasks(struct pipe_context *pctx, const struct pipe_grid_info *inf
+                               VK_ACCESS_INDIRECT_COMMAND_READ_BIT, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT);
+    }
+    zink_update_barriers(ctx, false, NULL, info->indirect, info->indirect_draw_count);
++   zink_barrier_batch_end(ctx);
+ 
+    if (unlikely(zink_debug & ZINK_DEBUG_SYNC)) {
+       zink_batch_no_rp(ctx);
+@@ -1315,6 +1319,7 @@ zink_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
+    if (ctx->render_condition_active)
+       zink_start_conditional_render(ctx);
+ 
++   zink_barrier_batch_begin(ctx);
+    if (info->indirect) {
+       /*
+          VK_ACCESS_INDIRECT_COMMAND_READ_BIT specifies read access to indirect command data read as
+@@ -1327,6 +1332,7 @@ zink_launch_grid(struct pipe_context *pctx, const struct pipe_grid_info *info)
+    }
+ 
+    zink_update_barriers(ctx, true, NULL, info->indirect, NULL);
++   zink_barrier_batch_end(ctx);
+    if (ctx->memory_barrier)
+       zink_flush_memory_barrier(ctx);
+ 
+diff --git a/src/gallium/drivers/zink/zink_synchronization.cpp b/src/gallium/drivers/zink/zink_synchronization.cpp
+index f82298a..a1f24ec 100644
+--- a/src/gallium/drivers/zink/zink_synchronization.cpp
++++ b/src/gallium/drivers/zink/zink_synchronization.cpp
+@@ -156,16 +156,21 @@ void
+ zink_barrier_batch_begin(struct zink_context *ctx)
+ {
+    struct zink_barrier_batch *batch = &ctx->barrier_batch;
+-   struct zink_screen *screen = zink_screen(ctx->base.screen);
+ 
+-   if (batch->active || zink_tracing ||
+-       !(screen->info.have_vulkan13 || screen->info.have_KHR_synchronization2))
+-      return;
++   if (!batch->active) {
++      struct zink_screen *screen = zink_screen(ctx->base.screen);
+ 
+-   util_dynarray_clear(&batch->memory_barriers);
+-   util_dynarray_clear(&batch->image_barriers);
+-   batch->cmdbuf = VK_NULL_HANDLE;
+-   batch->active = true;
++      if (zink_tracing ||
++          !(screen->info.have_vulkan13 || screen->info.have_KHR_synchronization2))
++         return;
++
++      util_dynarray_clear(&batch->memory_barriers);
++      util_dynarray_clear(&batch->image_barriers);
++      batch->cmdbuf = VK_NULL_HANDLE;
++      batch->depth = 0;
++      batch->active = true;
++   }
++   batch->depth++;
+ }
+ 
+ void
+@@ -174,8 +179,11 @@ zink_barrier_batch_end(struct zink_context *ctx)
+    if (!ctx->barrier_batch.active)
+       return;
+ 
+-   zink_barrier_batch_flush(ctx);
+-   ctx->barrier_batch.active = false;
++   assert(ctx->barrier_batch.depth > 0);
++   if (--ctx->barrier_batch.depth == 0) {
++      zink_barrier_batch_flush(ctx);
++      ctx->barrier_batch.active = false;
++   }
+ }
+ 
+ static inline bool
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index 143e6cd..f3287e1 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1813,6 +1813,7 @@ enum zink_ds3_state {
+ };
+ 
+ struct zink_barrier_batch {
++   unsigned depth;
+    bool active;
+    VkCommandBuffer cmdbuf;
+    struct util_dynarray memory_barriers;
