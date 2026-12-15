@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
-index ad1093a..55051ed 100644
+index ad1093a..1e36f66 100644
 --- a/src/gallium/drivers/zink/zink_batch.c
 +++ b/src/gallium/drivers/zink/zink_batch.c
 @@ -1,5 +1,6 @@
@@ -26,7 +26,7 @@ index ad1093a..55051ed 100644
     bs->signal_semaphore = VK_NULL_HANDLE;
     bs->sparse_semaphore = VK_NULL_HANDLE;
     util_dynarray_clear(&bs->wait_semaphore_stages);
-@@ -642,6 +646,23 @@ typedef enum {
+@@ -642,6 +646,26 @@ typedef enum {
  
  #define ZINK_MAX_SIGNALS 3
  
@@ -42,6 +42,9 @@ index ad1093a..55051ed 100644
 +                VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
 +   if (screen->info.feats.features.geometryShader)
 +      stages |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
++   if (screen->info.have_EXT_mesh_shader)
++      stages |= VK_PIPELINE_STAGE_TASK_SHADER_BIT_EXT |
++                VK_PIPELINE_STAGE_MESH_SHADER_BIT_EXT;
 +   if (screen->info.have_EXT_transform_feedback)
 +      stages |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
 +   return stages;
@@ -50,7 +53,7 @@ index ad1093a..55051ed 100644
  static void
  submit_queue(void *data, void *gdata, int thread_index)
  {
-@@ -704,12 +725,14 @@ submit_queue(void *data, void *gdata, int thread_index)
+@@ -704,12 +728,14 @@ submit_queue(void *data, void *gdata, int thread_index)
     };
     if (si[ZINK_SUBMIT_CMDBUF].waitSemaphoreCount)
        si[ZINK_SUBMIT_CMDBUF].pNext = &sem_submit;
@@ -66,7 +69,7 @@ index ad1093a..55051ed 100644
           VkMemoryBarrier mb;
           mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
           mb.pNext = NULL;
-@@ -721,6 +744,26 @@ submit_queue(void *data, void *gdata, int thread_index)
+@@ -721,6 +747,26 @@ submit_queue(void *data, void *gdata, int thread_index)
                                     0, 1, &mb, 0, NULL, 0, NULL);
        }
     }
