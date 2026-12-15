@@ -149,9 +149,9 @@ if /i "%FLAVOR%"=="avx2" (
     -Dvideo-codecs= ^
     -Dgallium-drivers=zink ^
     -Dvulkan-drivers= ^
-    -Degl=enabled ^
-    -Dgles1=enabled ^
-    -Dgles2=enabled ^
+    -Degl=disabled ^
+    -Dgles1=disabled ^
+    -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
@@ -173,9 +173,9 @@ if /i "%FLAVOR%"=="avx2" (
     -Dvideo-codecs= ^
     -Dgallium-drivers=zink ^
     -Dvulkan-drivers= ^
-    -Degl=enabled ^
-    -Dgles1=enabled ^
-    -Dgles2=enabled ^
+    -Degl=disabled ^
+    -Dgles1=disabled ^
+    -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
