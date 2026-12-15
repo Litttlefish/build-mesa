@@ -1,0 +1,70 @@
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index ad1093a..c8b9f4f 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -131,6 +131,7 @@ reset_batch_state_internal(struct zink_screen *screen, struct zink_batch_state *
+       util_dynarray_clear(&bs->tracked_semaphores);
+       simple_mtx_unlock(&screen->semaphores_lock);
+    }
++   util_dynarray_clear(&bs->acquire_flags);
+    if (util_dynarray_contains(&bs->signal_semaphores, VkSemaphore) || util_dynarray_contains(&bs->fd_wait_semaphores, VkSemaphore)) {
+       simple_mtx_lock(&screen->semaphores_lock);
+       util_dynarray_append_dynarray(&screen->fd_semaphores, &bs->signal_semaphores);
+@@ -663,12 +664,19 @@ submit_queue(void *data, void *gdata, int thread_index)
+    /* first submit is just for acquire waits since they have a separate array */
+    for (unsigned i = 0; i < ARRAY_SIZE(si); i++)
+       si[i].sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+-   if (bs->sparse_semaphore)
++   if (bs->sparse_semaphore) {
+       util_dynarray_append(&bs->acquires, bs->sparse_semaphore);
++      /* Sparse binding can be followed by any pipeline stage. */
++      VkPipelineStageFlags sparse_stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
++      util_dynarray_append(&bs->acquire_flags, sparse_stage);
++   }
+    si[ZINK_SUBMIT_WAIT_ACQUIRE].waitSemaphoreCount = util_dynarray_num_elements(&bs->acquires, VkSemaphore);
+    si[ZINK_SUBMIT_WAIT_ACQUIRE].pWaitSemaphores = bs->acquires.data;
+    while (util_dynarray_num_elements(&bs->acquire_flags, VkPipelineStageFlags) < si[ZINK_SUBMIT_WAIT_ACQUIRE].waitSemaphoreCount) {
+-      VkPipelineStageFlags mask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
++      /* Safety fallback for an acquire semaphore added without a recorded
++       * first-use stage.  All normal append paths record a mask directly.
++       */
++      VkPipelineStageFlags mask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+       util_dynarray_append(&bs->acquire_flags, mask);
+    }
+    assert(util_dynarray_num_elements(&bs->acquires, VkSemaphore) <= util_dynarray_num_elements(&bs->acquire_flags, VkPipelineStageFlags));
+@@ -844,8 +852,10 @@ submit_queue(void *data, void *gdata, int thread_index)
+    }
+    _mesa_hash_table_clear(&bs->dmabuf_exports, NULL);
+ 
+-   if (bs->sparse_semaphore)
++   if (bs->sparse_semaphore) {
+       (void)util_dynarray_pop(&bs->acquires, VkSemaphore);
++      (void)util_dynarray_pop(&bs->acquire_flags, VkPipelineStageFlags);
++   }
+ 
+    /* submit_count is incremented together with fence.submitted below */
+    count_submit = true;
+diff --git a/src/gallium/drivers/zink/zink_resource.h b/src/gallium/drivers/zink/zink_resource.h
+index 7521675..a2e852d 100644
+--- a/src/gallium/drivers/zink/zink_resource.h
++++ b/src/gallium/drivers/zink/zink_resource.h
+@@ -181,8 +181,18 @@ zink_batch_resource_usage_set(struct zink_batch_state *bs, struct zink_resource
+    if (!is_buffer) {
+       if (res->obj->dt) {
+          VkSemaphore acquire = zink_kopper_acquire_submit(zink_screen(bs->ctx->base.screen), res);
+-         if (acquire)
++         if (acquire) {
+             util_dynarray_append(&bs->acquires, acquire);
++            /* Match the possible first uses of a swapchain image:
++             * fragment shader (blit), color attachment (draw), and transfer
++             * (clear/readback/blit).  ANGLE uses the same set for its
++             * acquire semaphore wait stage.
++             */
++            VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
++                                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
++                                              VK_PIPELINE_STAGE_TRANSFER_BIT;
++            util_dynarray_append(&bs->acquire_flags, wait_stage);
++         }
+       } else if (res->obj->exportable) {
+          struct pipe_resource *pres = NULL;
+          simple_mtx_lock(&bs->exportable_lock);

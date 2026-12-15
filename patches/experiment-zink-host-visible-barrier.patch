@@ -1,0 +1,120 @@
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index ad1093a..55051ed 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -1,5 +1,6 @@
+ #include "zink_batch.h"
+ #include "util/timespec.h"
++#include "util/u_debug.h"
+ #include "zink_context.h"
+ #include "zink_descriptors.h"
+ #include "zink_kopper.h"
+@@ -18,6 +19,8 @@
+ /* the number of batches a context can have waiting for the flush thread before it waits too */
+ #define ZINK_MAX_QUEUED_BATCHES 8
+ 
++DEBUG_GET_ONCE_BOOL_OPTION(zink_host_visible_barrier, "ZINK_HOST_VISIBLE_BARRIER", false);
++
+ void
+ debug_describe_zink_batch_state(char *buf, const struct zink_batch_state *ptr)
+ {
+@@ -113,6 +116,7 @@ reset_batch_state_internal(struct zink_screen *screen, struct zink_batch_state *
+    }
+ 
+    bs->resource_size = 0;
++   bs->has_host_visible_buffer_write = false;
+    bs->signal_semaphore = VK_NULL_HANDLE;
+    bs->sparse_semaphore = VK_NULL_HANDLE;
+    util_dynarray_clear(&bs->wait_semaphore_stages);
+@@ -642,6 +646,23 @@ typedef enum {
+ 
+ #define ZINK_MAX_SIGNALS 3
+ 
++static VkPipelineStageFlags
++zink_buffer_write_stage_mask(const struct zink_screen *screen)
++{
++   VkPipelineStageFlags stages = VK_PIPELINE_STAGE_TRANSFER_BIT |
++                                 VK_PIPELINE_STAGE_VERTEX_SHADER_BIT |
++                                 VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT |
++                                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
++   if (screen->info.feats.features.tessellationShader)
++      stages |= VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT |
++                VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT;
++   if (screen->info.feats.features.geometryShader)
++      stages |= VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT;
++   if (screen->info.have_EXT_transform_feedback)
++      stages |= VK_PIPELINE_STAGE_TRANSFORM_FEEDBACK_BIT_EXT;
++   return stages;
++}
++
+ static void
+ submit_queue(void *data, void *gdata, int thread_index)
+ {
+@@ -704,12 +725,14 @@ submit_queue(void *data, void *gdata, int thread_index)
+    };
+    if (si[ZINK_SUBMIT_CMDBUF].waitSemaphoreCount)
+       si[ZINK_SUBMIT_CMDBUF].pNext = &sem_submit;
++   const bool host_barrier = bs->has_host_visible_buffer_write &&
++                             debug_get_option_zink_host_visible_barrier();
+    {
+       VkCommandBuffer sync_cmdbuf = bs->has_work ? bs->cmdbuf :
+                                                    bs->has_reordered_work ? bs->reordered_cmdbuf :
+                                                                             bs->has_unsync ? bs->unsynchronized_cmdbuf :
+                                                                                              VK_NULL_HANDLE;
+-      if (sync_cmdbuf) {
++      if (sync_cmdbuf && !host_barrier) {
+          VkMemoryBarrier mb;
+          mb.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+          mb.pNext = NULL;
+@@ -721,6 +744,26 @@ submit_queue(void *data, void *gdata, int thread_index)
+                                    0, 1, &mb, 0, NULL, 0, NULL);
+       }
+    }
++   if (host_barrier) {
++      VkMemoryBarrier mb = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
++         .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
++         .dstAccessMask = VK_ACCESS_HOST_READ_BIT | VK_ACCESS_HOST_WRITE_BIT,
++      };
++      VkPipelineStageFlags write_stages = zink_buffer_write_stage_mask(screen);
++      if (bs->has_work)
++         VKSCR(CmdPipelineBarrier)(bs->cmdbuf, write_stages,
++                                   VK_PIPELINE_STAGE_HOST_BIT,
++                                   0, 1, &mb, 0, NULL, 0, NULL);
++      if (bs->has_reordered_work)
++         VKSCR(CmdPipelineBarrier)(bs->reordered_cmdbuf, write_stages,
++                                   VK_PIPELINE_STAGE_HOST_BIT,
++                                   0, 1, &mb, 0, NULL, 0, NULL);
++      if (bs->has_unsync)
++         VKSCR(CmdPipelineBarrier)(bs->unsynchronized_cmdbuf, write_stages,
++                                   VK_PIPELINE_STAGE_HOST_BIT,
++                                   0, 1, &mb, 0, NULL, 0, NULL);
++   }
+    VkCommandBuffer cmdbufs[3];
+    unsigned c = 0;
+    if (bs->has_unsync)
+diff --git a/src/gallium/drivers/zink/zink_resource.h b/src/gallium/drivers/zink/zink_resource.h
+index 7521675..cd28c9c 100644
+--- a/src/gallium/drivers/zink/zink_resource.h
++++ b/src/gallium/drivers/zink/zink_resource.h
+@@ -171,6 +171,8 @@ zink_resource_usage_wait(struct zink_context *ctx, struct zink_resource *res, en
+ static ALWAYS_INLINE void
+ zink_resource_usage_set(struct zink_resource *res, struct zink_batch_state *bs, bool write)
+ {
++   if (write && res->obj->is_buffer && res->obj->host_visible)
++      bs->has_host_visible_buffer_write = true;
+    zink_bo_usage_set(res->obj->bo, bs, write);
+    res->obj->unsync_access = false;
+ }
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index a6cddae..fdfdd46 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -681,6 +681,7 @@ struct zink_batch_state {
+    struct zink_batch_descriptor_data dd;
+ 
+    VkDeviceSize resource_size;
++   bool has_host_visible_buffer_write;
+ 
+    bool is_device_lost;
+    /* these flags correspond to the matching cmdbufs */
