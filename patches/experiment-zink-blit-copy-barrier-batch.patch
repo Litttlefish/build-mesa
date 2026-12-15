@@ -1,0 +1,172 @@
+diff --git a/src/gallium/drivers/zink/zink_blit.c b/src/gallium/drivers/zink/zink_blit.c
+index ee7f7b1..e27a6b3 100644
+--- a/src/gallium/drivers/zink/zink_blit.c
++++ b/src/gallium/drivers/zink/zink_blit.c
+@@ -72,6 +72,7 @@ blit_resolve(struct zink_context *ctx, const struct pipe_blit_info *info, bool n
+    apply_dst_clears(ctx, info, false);
+    zink_fb_clears_apply_region(ctx, info->src.resource, zink_rect_from_box(&info->src.box), info->src.box.z, info->src.box.depth);
+ 
++   zink_barrier_batch_begin(ctx);
+    if (zink_screen(ctx->base.screen)->driver_workarounds.general_layout) {
+       zink_resource_image_transfer_dst_barrier(ctx, dst, info->dst.level, &info->dst.box, false);
+       screen->image_barrier(ctx, src,
+@@ -85,6 +86,7 @@ blit_resolve(struct zink_context *ctx, const struct pipe_blit_info *info, bool n
+    } else {
+       zink_resource_setup_transfer_layouts(ctx, src, dst);
+    }
++   zink_barrier_batch_end(ctx);
+    VkCommandBuffer cmdbuf = needs_present_readback ?
+                             ctx->bs->cmdbuf :
+                             zink_get_cmdbuf(ctx, src, dst);
+@@ -305,6 +307,7 @@ blit_native(struct zink_context *ctx, const struct pipe_blit_info *info, bool ne
+    apply_dst_clears(ctx, info, false);
+    zink_fb_clears_apply_region(ctx, info->src.resource, zink_rect_from_box(&info->src.box), info->src.box.z, info->src.box.depth);
+ 
++   zink_barrier_batch_begin(ctx);
+    if (zink_screen(ctx->base.screen)->driver_workarounds.general_layout) {
+       zink_resource_image_transfer_dst_barrier(ctx, dst, info->dst.level, &info->dst.box, false);
+       screen->image_barrier(ctx, src,
+@@ -318,6 +321,7 @@ blit_native(struct zink_context *ctx, const struct pipe_blit_info *info, bool ne
+    } else {
+       zink_resource_setup_transfer_layouts(ctx, src, dst);
+    }
++   zink_barrier_batch_end(ctx);
+    VkCommandBuffer cmdbuf = needs_present_readback ?
+                             ctx->bs->cmdbuf :
+                             zink_get_cmdbuf(ctx, src, dst);
+@@ -547,6 +551,7 @@ zink_blit(struct pipe_context *pctx,
+       zink_resource_object_init_mutable(ctx, src);
+    if (zink_format_needs_mutable(info->dst.format, info->dst.resource->format, (dst->obj->vkflags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) > 0))
+       zink_resource_object_init_mutable(ctx, dst);
++   zink_barrier_batch_begin(ctx);
+    zink_blit_barriers(ctx, use_src, dst, whole);
+    /* if clears can't be stored, set blit barriers for all attachments because clears will be flushed */
+    if (!can_store_clears && ctx->clears_enabled) {
+@@ -557,6 +562,7 @@ zink_blit(struct pipe_context *pctx,
+       if (ctx->fb_state.zsbuf.texture && ctx->fb_state.zsbuf.texture != info->src.resource && ctx->fb_state.zsbuf.texture != info->dst.resource)
+          zink_blit_barriers(ctx, NULL, zink_resource(ctx->fb_state.zsbuf.texture), whole);
+    }
++   zink_barrier_batch_end(ctx);
+    ctx->blitting = true;
+    ctx->blit_scissor = info->scissor_enable;
+    ctx->blit_nearest = info->filter == PIPE_TEX_FILTER_NEAREST;
+@@ -674,6 +680,7 @@ zink_blit_barriers(struct zink_context *ctx, struct zink_resource *src, struct z
+          return;
+    }
+ 
++   zink_barrier_batch_begin(ctx);
+    VkAccessFlagBits flags;
+    VkPipelineStageFlagBits pipeline;
+    if (util_format_is_depth_or_stencil(dst->base.b.format)) {
+@@ -715,6 +722,7 @@ zink_blit_barriers(struct zink_context *ctx, struct zink_resource *src, struct z
+    }
+    if (!ctx->unordered_blitting)
+       zink_resource_disable_unordered(dst, true);
++   zink_barrier_batch_end(ctx);
+ }
+ 
+ bool
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index b2dc545..f8990cc 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -4589,6 +4589,7 @@ zink_flush(struct pipe_context *pctx,
+          ctx->fbfetch_outputs = 0;
+          ctx->rp_changed = true;
+       }
++      zink_barrier_batch_begin(ctx);
+       if (ctx->fb_state.zsbuf.texture)
+          zink_blit_barriers(ctx, NULL, zink_resource(ctx->fb_state.zsbuf.texture), false);
+ 
+@@ -4596,6 +4597,7 @@ zink_flush(struct pipe_context *pctx,
+          if (ctx->fb_state.cbufs[i].texture)
+             zink_blit_barriers(ctx, NULL, zink_resource(ctx->fb_state.cbufs[i].texture), false);
+       }
++      zink_barrier_batch_end(ctx);
+       /* start rp to do all the clears */
+       zink_flush_clears(ctx);
+       ctx->fbfetch_outputs = fbfetch_outputs;
+@@ -5276,9 +5278,11 @@ zink_copy_buffer(struct zink_context *ctx, struct zink_resource *dst, struct zin
+    bool valid_write = zink_check_valid_buffer_src_access(ctx, src, src_offset, size);
+    bool unordered_src = !valid_write && !zink_check_unordered_transfer_access(src, 0, &box);
+    /* unsync should only occur during subdata with staging resource */
++   zink_barrier_batch_begin(ctx);
+    if (!unsync)
+       zink_screen(ctx->base.screen)->buffer_barrier(ctx, src, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+    bool unordered_dst = zink_resource_buffer_transfer_dst_barrier(ctx, dst, dst_offset, size);
++   zink_barrier_batch_end(ctx);
+    bool can_unorder = unordered_dst && unordered_src && !ctx->no_reorder;
+    VkCommandBuffer cmdbuf = unsync ? ctx->bs->unsynchronized_cmdbuf : 
+                                      can_unorder ? ctx->bs->reordered_cmdbuf : zink_get_cmdbuf(ctx, src, dst);
+@@ -5336,16 +5340,20 @@ zink_copy_image_buffer(struct zink_context *ctx, struct zink_resource *dst, stru
+          if (!zink_kopper_acquire(ctx, img, UINT64_MAX))
+             return;
+       }
++      zink_barrier_batch_begin(ctx);
+       zink_resource_image_transfer_dst_barrier(ctx, img, level, box, unsync);
+       if (!unsync)
+          screen->buffer_barrier(ctx, buf, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
++      zink_barrier_batch_end(ctx);
+    } else {
+       assert(!(map_flags & PIPE_MAP_UNSYNCHRONIZED));
+       if (zink_is_swapchain(img))
+          needs_present_readback = zink_kopper_acquire_readback(ctx, img, &use_img);
++      zink_barrier_batch_begin(ctx);
+       VkImageLayout layout = screen->driver_workarounds.general_layout ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+       screen->image_barrier(ctx, use_img, layout, VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+       zink_resource_buffer_transfer_dst_barrier(ctx, buf, box->x, box->width);
++      zink_barrier_batch_end(ctx);
+    }
+ 
+    VkBufferImageCopy region = {0};
+@@ -5628,6 +5636,7 @@ zink_resource_copy_region(struct pipe_context *pctx,
+       zink_fb_clears_apply_region(ctx, psrc, zink_rect_from_box(src_box), src_box->z, src_box->depth);
+ 
+       struct zink_screen *screen = zink_screen(ctx->base.screen);
++      zink_barrier_batch_begin(ctx);
+       if (screen->driver_workarounds.general_layout) {
+          struct pipe_box box = {
+             dstx, src_box->width,
+@@ -5646,6 +5655,7 @@ zink_resource_copy_region(struct pipe_context *pctx,
+       } else {
+          zink_resource_setup_transfer_layouts(ctx, src, dst);
+       }
++      zink_barrier_batch_end(ctx);
+       VkCommandBuffer cmdbuf = zink_get_cmdbuf(ctx, src, dst);
+       zink_batch_reference_resource_rw(ctx, src, false);
+       zink_batch_reference_resource_rw(ctx, dst, true);
+diff --git a/src/gallium/drivers/zink/zink_render_pass.c b/src/gallium/drivers/zink/zink_render_pass.c
+index 70daf65..ce7c03d 100644
+--- a/src/gallium/drivers/zink/zink_render_pass.c
++++ b/src/gallium/drivers/zink/zink_render_pass.c
+@@ -232,8 +232,10 @@ zink_render_attachment_shadow(struct zink_context *ctx, uint32_t attachment_shad
+       ctx->rp_clears_enabled = rp_clears_enabled;
+       ctx->blitting = false;
+       if (blitting) {
++         zink_barrier_batch_begin(ctx);
+          zink_blit_barriers(ctx, NULL, transient, true);
+          zink_blit_barriers(ctx, NULL, zink_resource(src), true);
++         zink_barrier_batch_end(ctx);
+       }
+       ctx->blitting = blitting;
+       pipe_sampler_view_reference(&src_view, NULL);
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index abcca4e..83134fa 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -3621,6 +3621,7 @@ void
+ zink_resource_setup_transfer_layouts(struct zink_context *ctx, struct zink_resource *src, struct zink_resource *dst)
+ {
+    struct zink_screen *screen = zink_screen(ctx->base.screen);
++   zink_barrier_batch_begin(ctx);
+    if (src == dst) {
+       /* The Vulkan 1.1 specification says the following about valid usage
+        * of vkCmdBlitImage:
+@@ -3657,6 +3658,7 @@ zink_resource_setup_transfer_layouts(struct zink_context *ctx, struct zink_resou
+                             VK_ACCESS_TRANSFER_WRITE_BIT,
+                             VK_PIPELINE_STAGE_TRANSFER_BIT);
+    }
++   zink_barrier_batch_end(ctx);
+ }
+ 
+ void
