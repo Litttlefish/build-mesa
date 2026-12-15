@@ -125,9 +125,6 @@ call :apply patches\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\experiment-zink-lazy-barrier.patch || exit /b 1
 @REM call :apply patches\experiment-zink-swapchain-acquire-stage.patch || exit /b 1
 call :apply patches\experiment-zink-update-barriers-batch.patch || exit /b 1
-call :apply patches\experiment-zink-barrier-batch-nesting.patch || exit /b 1
-call :apply patches\experiment-zink-renderpass-barrier-batch.patch || exit /b 1
-call :apply patches\experiment-zink-blit-copy-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 
