@@ -1,0 +1,600 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 4d09b22..638fcea 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -22,7 +22,6 @@
+  */
+ 
+ #include "state_tracker/st_context.h"
+-#include "main/glthread.h"
+ 
+ #include <eglcontext.h>
+ #include <eglcurrent.h>
+@@ -493,11 +492,6 @@ wgl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
+       DestroyWindow(wgl_surf->fb->hWnd);
+    } else {
+       struct stw_context *ctx = stw_current_context();
+-
+-      /* The worker may still reference the drawable's resources. */
+-      if (ctx && ctx->st)
+-         _mesa_glthread_finish(ctx->st->ctx);
+-
+       stw_framebuffer_lock(wgl_surf->fb);
+       stw_framebuffer_release_locked(wgl_surf->fb, ctx ? ctx->st : NULL);
+    }
+@@ -798,10 +792,6 @@ wgl_wait_client(_EGLDisplay *disp, _EGLContext *ctx)
+ {
+    struct wgl_egl_context *wgl_ctx = wgl_egl_context(ctx);
+    struct pipe_fence_handle *fence = NULL;
+-
+-   if (wgl_ctx && wgl_ctx->ctx->st)
+-      _mesa_glthread_finish(wgl_ctx->ctx->st->ctx);
+-
+    st_context_flush(wgl_ctx->ctx->st, ST_FLUSH_END_OF_FRAME | ST_FLUSH_WAIT,
+                     &fence, NULL, NULL);
+    return EGL_TRUE;
+@@ -992,8 +982,6 @@ wgl_create_sync_khr(_EGLDisplay *disp, EGLenum type,
+ 
+    switch (type) {
+    case EGL_SYNC_FENCE_KHR:
+-      if (st && st->ctx)
+-         _mesa_glthread_finish(st->ctx);
+       st_context_flush(st, 0, &wgl_sync->fence, NULL, NULL);
+       if (!wgl_sync->fence) {
+          _eglError(EGL_BAD_ALLOC, "eglCreateSyncKHR");
+diff --git a/src/gallium/auxiliary/util/u_driconf.c b/src/gallium/auxiliary/util/u_driconf.c
+index a9c4e3e..bb9933e 100644
+--- a/src/gallium/auxiliary/util/u_driconf.c
++++ b/src/gallium/auxiliary/util/u_driconf.c
+@@ -22,6 +22,8 @@
+  */
+ 
+ #include "u_driconf.h"
++#include "util/u_cpu_detect.h"
++#include "util/u_debug.h"
+ 
+ void
+ u_driconf_fill_st_options(struct st_config_options *options,
+@@ -86,3 +88,36 @@ u_driconf_fill_st_options(struct st_config_options *options,
+ 
+    driComputeOptionsBlake3(optionCache, options->config_options_blake3);
+ }
++
++bool
++u_driconf_glthread_enabled(const struct driOptionCache *optionCache)
++{
++   /* order of precedence (least to most):
++    * - driver setting
++    * - app setting
++    * - user setting
++    */
++   bool enable_glthread = driQueryOptionb(optionCache, "mesa_glthread_driver");
++
++   /* always disable glthread by default if fewer than 5 "big" CPUs are active */
++   unsigned nr_big_cpus = util_get_cpu_caps()->nr_big_cpus;
++   if (util_get_cpu_caps()->nr_cpus < 4 || (nr_big_cpus && nr_big_cpus < 5))
++      enable_glthread = false;
++
++   int app_enable_glthread = driQueryOptioni(optionCache, "mesa_glthread_app_profile");
++   if (app_enable_glthread != -1) {
++      /* if set (not -1), apply the app setting */
++      enable_glthread = app_enable_glthread == 1;
++   }
++   if (os_get_option("mesa_glthread")) {
++      /* only apply the env var if set */
++      bool user_enable_glthread = debug_get_bool_option("mesa_glthread", false);
++      if (user_enable_glthread != enable_glthread) {
++         /* print warning to mimic old behavior */
++         fprintf(stderr, "ATTENTION: default value of option mesa_glthread overridden by environment.\n");
++      }
++      enable_glthread = user_enable_glthread;
++   }
++
++   return enable_glthread;
++}
+diff --git a/src/gallium/auxiliary/util/u_driconf.h b/src/gallium/auxiliary/util/u_driconf.h
+index 00eead3..e142f15 100644
+--- a/src/gallium/auxiliary/util/u_driconf.h
++++ b/src/gallium/auxiliary/util/u_driconf.h
+@@ -35,6 +35,9 @@ void
+ u_driconf_fill_st_options(struct st_config_options *options,
+                           const struct driOptionCache *optionCache);
+ 
++bool
++u_driconf_glthread_enabled(const struct driOptionCache *optionCache);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/gallium/frontends/dri/dri_context.c b/src/gallium/frontends/dri/dri_context.c
+index 21251fd..3280b16 100644
+--- a/src/gallium/frontends/dri/dri_context.c
++++ b/src/gallium/frontends/dri/dri_context.c
+@@ -38,7 +38,7 @@
+ #include "pipe-loader/pipe_loader.h"
+ #include "state_tracker/st_context.h"
+ 
+-#include "util/u_cpu_detect.h"
++#include "util/u_driconf.h"
+ #include "util/u_memory.h"
+ #include "util/u_debug.h"
+ 
+@@ -106,32 +106,7 @@ dri_create_context(struct dri_screen *screen,
+                             ctx->st, st_context_invalidate_state);
+    }
+ 
+-   /* order of precedence (least to most):
+-    * - driver setting
+-    * - app setting
+-    * - user setting
+-    */
+-   bool enable_glthread = driQueryOptionb(&screen->dev->option_cache, "mesa_glthread_driver");
+-
+-   /* always disable glthread by default if fewer than 5 "big" CPUs are active */
+-   unsigned nr_big_cpus = util_get_cpu_caps()->nr_big_cpus;
+-   if (util_get_cpu_caps()->nr_cpus < 4 || (nr_big_cpus && nr_big_cpus < 5))
+-      enable_glthread = false;
+-
+-   int app_enable_glthread = driQueryOptioni(&screen->dev->option_cache, "mesa_glthread_app_profile");
+-   if (app_enable_glthread != -1) {
+-      /* if set (not -1), apply the app setting */
+-      enable_glthread = app_enable_glthread == 1;
+-   }
+-   if (os_get_option("mesa_glthread")) {
+-      /* only apply the env var if set */
+-      bool user_enable_glthread = debug_get_bool_option("mesa_glthread", false);
+-      if (user_enable_glthread != enable_glthread) {
+-         /* print warning to mimic old behavior */
+-         fprintf(stderr, "ATTENTION: default value of option mesa_glthread overridden by environment.\n");
+-      }
+-      enable_glthread = user_enable_glthread;
+-   }
++   bool enable_glthread = u_driconf_glthread_enabled(&screen->dev->option_cache);
+ 
+    if (!thread_safe)
+       enable_glthread = false;
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index 1e21fc4..a4f8a6e 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -40,11 +40,6 @@
+ #include "util/compiler.h"
+ #include "util/u_memory.h"
+ #include "util/u_atomic.h"
+-#include "util/u_debug.h"
+-#include "util/u_cpu_detect.h"
+-#include "util/os_misc.h"
+-#include "util/driconf.h"
+-#include "main/glthread.h"
+ #include "hud/hud_context.h"
+ 
+ #include "stw_gdishim.h"
+@@ -57,6 +52,10 @@
+ #include "stw_tls.h"
+ 
+ #include "main/context.h"
++#include "main/glthread.h"
++#include "util/u_driconf.h"
++#include "util/u_debug.h"
++#include "util/driconf.h"
+ 
+ struct stw_context *
+ stw_current_context(void)
+@@ -114,6 +113,8 @@ DrvShareLists(DHGLRC dhglrc1, DHGLRC dhglrc2)
+    ctx2 = stw_lookup_context_locked( dhglrc2 );
+ 
+    if (ctx1 && ctx2) {
++      _mesa_glthread_finish(ctx1->st->ctx);
++      _mesa_glthread_finish(ctx2->st->ctx);
+       ret = _mesa_share_state(ctx2->st->ctx, ctx1->st->ctx);
+       ctx1->shared = true;
+       ctx2->shared = true;
+@@ -155,55 +156,6 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+    return ret;
+ }
+ 
+-/**
+- * Frontend callback for Mesa's background (glthread worker) context.  The
+- * worker thread reports its command queue here so the HUD can show it.
+- */
+-void
+-stw_set_background_context(struct st_context *st,
+-                           struct util_queue_monitoring *queue_info)
+-{
+-   struct stw_context *ctx = (struct stw_context *) st->frontend_context;
+-
+-   if (ctx && ctx->hud)
+-      hud_add_queue_for_monitoring(ctx->hud, queue_info);
+-}
+-
+-/**
+- * Enable Mesa's glthread layer for this context.
+- *
+- * glthread turns most GL calls into cheap marshalling on the application
+- * thread and executes the real work, including the gallium -> Vulkan
+- * translation, on a dedicated worker thread.  Mesa only wires this up in the
+- * DRI frontend, so do it here for WGL.
+- *
+- * The driver has to advertise PIPE_CAP_MAP_UNSYNCHRONIZED_THREAD_SAFE and
+- * allow mapping buffers during execution; zink does, and _mesa_glthread_init
+- * silently does nothing for drivers that do not.
+- *
+- * Precedence matches the DRI frontend: the CPU heuristic turns it off on
+- * small machines, and MESA_GLTHREAD always wins when it is set, so it can be
+- * forced on (or off) regardless of the heuristic.
+- */
+-static void
+-stw_context_maybe_enable_glthread(struct stw_context *ctx)
+-{
+-   const struct util_cpu_caps_t *caps = util_get_cpu_caps();
+-   bool enable = true;
+-
+-   /* Small machines lose more from two threads competing for cores than
+-    * they gain from the overlap, and hybrid CPUs without enough big cores
+-    * are not a good fit either. */
+-   if (caps->nr_cpus < 4 || (caps->nr_big_cpus && caps->nr_big_cpus < 5))
+-      enable = false;
+-
+-   if (os_get_option("mesa_glthread"))
+-      enable = debug_get_bool_option("mesa_glthread", false);
+-
+-   if (enable)
+-      _mesa_glthread_init(ctx->st->ctx);
+-}
+-
+ /**
+  * Called via DrvCreateContext(), DrvCreateLayerContext() and
+  * wglCreateContextAttribsARB() to actually create a rendering context.
+@@ -322,7 +274,9 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                             st_context_invalidate_state);
+    }
+ 
+-   stw_context_maybe_enable_glthread(ctx);
++   /* Do this last. */
++   if (u_driconf_glthread_enabled(&stw_dev->option_cache))
++      _mesa_glthread_init(ctx->st->ctx);
+ 
+    return ctx;
+ 
+@@ -366,10 +320,7 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+ void
+ stw_destroy_context(struct stw_context *ctx)
+ {
+-   /* Contexts in the handle table are fully created, but be defensive: a
+-    * half-built context has no gl_context to wait for. */
+-   if (ctx->st)
+-      _mesa_glthread_finish(ctx->st->ctx);
++   _mesa_glthread_finish(ctx->st->ctx);
+ 
+    if (ctx->hud) {
+       hud_destroy(ctx->hud, NULL);
+@@ -398,8 +349,10 @@ DrvDeleteContext(DHGLRC dhglrc)
+       struct stw_context *curctx = stw_current_context();
+ 
+       /* Unbind current if deleting current context. */
+-      if (curctx == ctx)
++      if (curctx == ctx) {
++         _mesa_glthread_finish(ctx->st->ctx);
+          st_api_make_current(NULL, NULL, NULL);
++      }
+ 
+       stw_destroy_context(ctx);
+       ret = true;
+@@ -509,18 +462,14 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+ 
+    old_ctx = stw_current_context();
+    if (old_ctx != NULL) {
+-      if (old_ctx == ctx &&
+-          old_ctx->current_framebuffer == fb &&
+-          old_ctx->current_read_framebuffer == fbRead) {
+-         /* Return if already current.  Nothing changes, so there is nothing
+-          * to synchronize with the worker thread for. */
+-         return true;
+-      }
+-
+-      /* The worker thread may still be using the old context's resources. */
+-      _mesa_glthread_finish(old_ctx->st->ctx);
++      if (old_ctx == ctx) {
++         if (old_ctx->current_framebuffer == fb && old_ctx->current_read_framebuffer == fbRead) {
++            /* Return if already current. */
++            return true;
++         }
++      } else {
++         _mesa_glthread_finish(old_ctx->st->ctx);
+ 
+-      if (old_ctx != ctx) {
+          if (old_ctx->shared ||
+             /* Using a winsys framebuffer effectively means that there's sharing since another
+              * context might end up using the same resources. */
+@@ -545,6 +494,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+    }
+ 
+    if (ctx) {
++      _mesa_glthread_finish(ctx->st->ctx);
++
+       if (ctx->pfi && fb && fb->pfi != ctx->pfi) {
+          SetLastError(ERROR_INVALID_PIXEL_FORMAT);
+          goto fail;
+diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
+index 710f71c..e1ffc7a 100644
+--- a/src/gallium/frontends/wgl/stw_context.h
++++ b/src/gallium/frontends/wgl/stw_context.h
+@@ -37,7 +37,6 @@ struct hud_context;
+ struct stw_framebuffer;
+ struct st_context;
+ struct pipe_frontend_screen;
+-struct util_queue_monitoring;
+ 
+ struct stw_context
+ {
+@@ -73,9 +72,6 @@ DHGLRC stw_get_current_context( void );
+ 
+ struct stw_context *stw_current_context(void);
+ 
+-void stw_set_background_context(struct st_context *st,
+-                                struct util_queue_monitoring *queue_info);
+-
+ HDC stw_get_current_dc( void );
+ 
+ HDC stw_get_current_read_dc( void );
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index bd69ca2..dae1f8d 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -38,7 +38,6 @@
+ #include "pipe/p_screen.h"
+ 
+ #include "stw_device.h"
+-#include "stw_context.h"
+ #include "stw_winsys.h"
+ #include "stw_pixelformat.h"
+ #include "stw_gdishim.h"
+@@ -46,6 +45,8 @@
+ #include "stw_tls.h"
+ #include "stw_framebuffer.h"
+ #include "stw_st.h"
++#include "stw_context.h"
++#include "hud/hud_context.h"
+ 
+ 
+ struct stw_device *stw_dev = NULL;
+@@ -71,6 +72,15 @@ get_refresh_rate(void)
+ #endif /* _GAMING_XBOX */
+ }
+ 
++static void
++stw_set_background_context(struct st_context *st, struct util_queue_monitoring *queue_info)
++{
++   struct stw_context *ctx = (struct stw_context *)st->frontend_context;
++
++   if (ctx->hud)
++      hud_add_queue_for_monitoring(ctx->hud, queue_info);
++}
++
+ static bool
+ init_screen(const struct stw_winsys *stw_winsys, HDC hdc)
+ {
+@@ -103,7 +113,21 @@ static void
+ init_options()
+ {
+    const char *driver_name = stw_dev->stw_winsys->get_name ? stw_dev->stw_winsys->get_name() : NULL;
+-   driParseOptionInfo(&stw_dev->option_info, gallium_driconf, ARRAY_SIZE(gallium_driconf));
++   unsigned driver_count = 0;
++   const driOptionDescription *driver_driconf =
++      stw_dev->stw_winsys->get_driconf ? stw_dev->stw_winsys->get_driconf(&driver_count) : NULL;
++
++   /* driver options come last so their defaults win, like in the pipe loader */
++   if (driver_count) {
++      unsigned count = ARRAY_SIZE(gallium_driconf) + driver_count;
++      driOptionDescription *merged = malloc(count * sizeof(*merged));
++      memcpy(merged, gallium_driconf, sizeof(gallium_driconf));
++      memcpy(&merged[ARRAY_SIZE(gallium_driconf)], driver_driconf, driver_count * sizeof(*merged));
++      driParseOptionInfo(&stw_dev->option_info, merged, count);
++      free(merged);
++   } else {
++      driParseOptionInfo(&stw_dev->option_info, gallium_driconf, ARRAY_SIZE(gallium_driconf));
++   }
+    driParseConfigFiles(&stw_dev->option_cache, &stw_dev->option_info,
+                        &(driConfigFileParseParams) {
+                           .driverName = driver_name ? driver_name : "",
+@@ -149,10 +173,6 @@ stw_init(const struct stw_winsys *stw_winsys)
+     * resized unless we check on glViewport.
+     */
+    stw_dev->fscreen->broken_invalidate = true;
+-
+-   /* glthread's worker thread calls this through the frontend screen.  DRI
+-    * sets it, the WGL frontend never did, and a missing callback would be a
+-    * call through a NULL pointer. */
+    stw_dev->fscreen->set_background_context = stw_set_background_context;
+ 
+    InitializeCriticalSection(&stw_dev->screen_mutex);
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 058165b..d85175b 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -313,16 +313,8 @@ struct stw_framebuffer *
+ stw_framebuffer_create(HDC hdc, HWND hWnd, const struct stw_pixelformat_info *pfi, enum stw_framebuffer_owner owner,
+                        struct pipe_frontend_screen *fscreen)
+ {
+-   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
+-   /* Allocating textures for the new framebuffer must not race with the
+-    * worker thread, which may still be drawing to the window this HDC
+-    * belongs to.  This happens before any stw mutex is taken. */
+-   cur_ctx = stw_current_context();
+-   if (cur_ctx)
+-      _mesa_glthread_finish(cur_ctx->st->ctx);
+-
+    fb = CALLOC_STRUCT( stw_framebuffer );
+    if (fb == NULL)
+       return NULL;
+@@ -529,7 +521,6 @@ stw_framebuffer_from_hwnd(HWND hwnd)
+ BOOL APIENTRY
+ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+ {
+-   struct stw_context *cur_ctx;
+    uint count;
+    uint index;
+    struct stw_framebuffer *fb;
+@@ -537,11 +528,6 @@ DrvSetPixelFormat(HDC hdc, LONG iPixelFormat)
+    if (!stw_dev)
+       return false;
+ 
+-   /* The current context may be holding framebuffers for this HDC. */
+-   cur_ctx = stw_current_context();
+-   if (cur_ctx)
+-      _mesa_glthread_finish(cur_ctx->st->ctx);
+-
+    index = (uint) iPixelFormat - 1;
+    count = stw_pixelformat_get_count(hdc);
+    if (index >= count)
+@@ -750,13 +736,6 @@ BOOL
+ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ {
+    struct stw_context *ctx = stw_current_context();
+-
+-   /* Also covers the EGL frontend, which swaps through this function
+-    * (wgl_swap_buffers) instead of DrvSwapBuffers.  The worker must be idle
+-    * before the frontend flushes/presents or touches the drawable. */
+-   if (ctx && ctx->st)
+-      _mesa_glthread_finish(ctx->st->ctx);
+-
+    if (!(fb->pfi->pfd.dwFlags & PFD_DOUBLEBUFFER)) {
+       stw_framebuffer_unlock(fb);
+       if (ctx)
+@@ -812,16 +791,17 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ BOOL APIENTRY
+ DrvSwapBuffers(HDC hdc)
+ {
+-   struct stw_context *cur_ctx;
+    struct stw_framebuffer *fb;
+ 
+    if (!stw_dev)
+       return false;
+ 
+-   /* The glthread worker must finish the frame before we swap. */
+-   cur_ctx = stw_current_context();
+-   if (cur_ctx)
+-      _mesa_glthread_finish(cur_ctx->st->ctx);
++   /* glthread validates the framebuffer under its lock, so finish before
++    * taking it
++    */
++   struct stw_context *ctx = stw_current_context();
++   if (ctx)
++      _mesa_glthread_finish(ctx->st->ctx);
+ 
+    fb = stw_framebuffer_from_hdc( hdc );
+    if (fb == NULL)
+diff --git a/src/gallium/frontends/wgl/stw_image.c b/src/gallium/frontends/wgl/stw_image.c
+index 203a7c2..527999e 100644
+--- a/src/gallium/frontends/wgl/stw_image.c
++++ b/src/gallium/frontends/wgl/stw_image.c
+@@ -28,6 +28,7 @@
+ #include <main/mtypes.h>
+ #include <main/texobj.h>
+ #include <state_tracker/st_context.h>
++#include <main/glthread.h>
+ #include <state_tracker/st_texture.h>
+ 
+ #include "stw_image.h"
+@@ -42,6 +43,8 @@ stw_create_image_from_texture(struct stw_context *ctx, GLenum gl_target, GLuint
+    struct pipe_resource *tex;
+    GLuint face = 0;
+ 
++   _mesa_glthread_finish(gl_ctx);
++
+    obj = _mesa_lookup_texture(gl_ctx, texture);
+    if (!obj || obj->Target != gl_target) {
+       *error = STW_IMAGE_ERROR_BAD_PARAMETER;
+@@ -93,6 +96,8 @@ stw_create_image_from_renderbuffer(struct stw_context *ctx, GLuint renderbuffer,
+    struct gl_renderbuffer *rb;
+    struct pipe_resource *tex;
+ 
++   _mesa_glthread_finish(gl_ctx);
++
+    /* Section 3.9 (EGLImage Specification and Management) of the EGL 1.5
+     * specification says:
+     *
+diff --git a/src/gallium/frontends/wgl/stw_st.c b/src/gallium/frontends/wgl/stw_st.c
+index 54c9f14..02c0897 100644
+--- a/src/gallium/frontends/wgl/stw_st.c
++++ b/src/gallium/frontends/wgl/stw_st.c
+@@ -31,6 +31,7 @@
+ #include "pipe/p_state.h"
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include "stw_st.h"
+ #include "stw_device.h"
+@@ -430,6 +431,8 @@ stw_st_flush(struct st_context *st,
+    struct pipe_fence_handle **pfence = NULL;
+    struct pipe_fence_handle *fence = NULL;
+ 
++   _mesa_glthread_finish(st->ctx);
++
+    args.st = st;
+    args.stwfb = stwfb;
+    args.flags = flags;
+diff --git a/src/gallium/frontends/wgl/stw_winsys.h b/src/gallium/frontends/wgl/stw_winsys.h
+index b710340..0a268f2 100644
+--- a/src/gallium/frontends/wgl/stw_winsys.h
++++ b/src/gallium/frontends/wgl/stw_winsys.h
+@@ -135,6 +135,12 @@ struct stw_winsys
+     */
+    const char *
+    (*get_name)(void);
++
++   /**
++    * Get the driconf options of the screen that was created (optional)
++    */
++   const struct driOptionDescription *
++   (*get_driconf)(unsigned *count);
+ };
+ 
+ bool
+diff --git a/src/gallium/targets/wgl/wgl.c b/src/gallium/targets/wgl/wgl.c
+index ade8397..100753a 100644
+--- a/src/gallium/targets/wgl/wgl.c
++++ b/src/gallium/targets/wgl/wgl.c
+@@ -37,6 +37,7 @@
+ #include <windows.h>
+ 
+ #include "util/u_debug.h"
++#include "util/driconf.h"
+ #include "stw_winsys.h"
+ #include "stw_device.h"
+ #include "gdi/gdi_sw_winsys.h"
+@@ -242,6 +243,23 @@ wgl_get_name(void)
+    return created_driver_name;
+ }
+ 
++static const driOptionDescription *
++wgl_get_driconf(unsigned *count)
++{
++#ifdef GALLIUM_ZINK
++   static const driOptionDescription zink_driconf[] = {
++      #include "zink/driinfo_zink.h"
++   };
++
++   if (use_zink) {
++      *count = ARRAY_SIZE(zink_driconf);
++      return zink_driconf;
++   }
++#endif
++   *count = 0;
++   return NULL;
++}
++
+ 
+ static const struct stw_winsys stw_winsys = {
+    &wgl_screen_create,
+@@ -256,6 +274,7 @@ static const struct stw_winsys stw_winsys = {
+    NULL, /* compose */
+    &wgl_create_framebuffer,
+    &wgl_get_name,
++   &wgl_get_driconf,
+ };
+ 
+ 

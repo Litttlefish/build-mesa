@@ -1,0 +1,130 @@
+From 4accb548772780ccabcfef001cdea9a022f3c8d4 Mon Sep 17 00:00:00 2001
+From: Mike Blumenkrantz <michael.blumenkrantz@gmail.com>
+Date: Mon, 19 Oct 2026 12:05:50 -0400
+Subject: [PATCH] gallium: share the glthread enable decision between frontends
+
+move the driver, app, and user precedence for enabling glthread out of
+the dri frontend so wgl can use it too
+
+Generated-by: LLM
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/45387>
+---
+ src/gallium/auxiliary/util/u_driconf.c  | 35 +++++++++++++++++++++++++
+ src/gallium/auxiliary/util/u_driconf.h  |  3 +++
+ src/gallium/frontends/dri/dri_context.c | 29 ++------------------
+ 3 files changed, 40 insertions(+), 27 deletions(-)
+
+diff --git a/src/gallium/auxiliary/util/u_driconf.c b/src/gallium/auxiliary/util/u_driconf.c
+index a9c4e3eab742..bb9933e7117a 100644
+--- a/src/gallium/auxiliary/util/u_driconf.c
++++ b/src/gallium/auxiliary/util/u_driconf.c
+@@ -22,6 +22,8 @@
+  */
+ 
+ #include "u_driconf.h"
++#include "util/u_cpu_detect.h"
++#include "util/u_debug.h"
+ 
+ void
+ u_driconf_fill_st_options(struct st_config_options *options,
+@@ -86,3 +88,36 @@ u_driconf_fill_st_options(struct st_config_options *options,
+ 
+    driComputeOptionsBlake3(optionCache, options->config_options_blake3);
+ }
++
++bool
++u_driconf_glthread_enabled(const struct driOptionCache *optionCache)
++{
++   /* order of precedence (least to most):
++    * - driver setting
++    * - app setting
++    * - user setting
++    */
++   bool enable_glthread = driQueryOptionb(optionCache, "mesa_glthread_driver");
++
++   /* always disable glthread by default if fewer than 5 "big" CPUs are active */
++   unsigned nr_big_cpus = util_get_cpu_caps()->nr_big_cpus;
++   if (util_get_cpu_caps()->nr_cpus < 4 || (nr_big_cpus && nr_big_cpus < 5))
++      enable_glthread = false;
++
++   int app_enable_glthread = driQueryOptioni(optionCache, "mesa_glthread_app_profile");
++   if (app_enable_glthread != -1) {
++      /* if set (not -1), apply the app setting */
++      enable_glthread = app_enable_glthread == 1;
++   }
++   if (os_get_option("mesa_glthread")) {
++      /* only apply the env var if set */
++      bool user_enable_glthread = debug_get_bool_option("mesa_glthread", false);
++      if (user_enable_glthread != enable_glthread) {
++         /* print warning to mimic old behavior */
++         fprintf(stderr, "ATTENTION: default value of option mesa_glthread overridden by environment.\n");
++      }
++      enable_glthread = user_enable_glthread;
++   }
++
++   return enable_glthread;
++}
+diff --git a/src/gallium/auxiliary/util/u_driconf.h b/src/gallium/auxiliary/util/u_driconf.h
+index 00eead3013a4..e142f1556a43 100644
+--- a/src/gallium/auxiliary/util/u_driconf.h
++++ b/src/gallium/auxiliary/util/u_driconf.h
+@@ -35,6 +35,9 @@ void
+ u_driconf_fill_st_options(struct st_config_options *options,
+                           const struct driOptionCache *optionCache);
+ 
++bool
++u_driconf_glthread_enabled(const struct driOptionCache *optionCache);
++
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/src/gallium/frontends/dri/dri_context.c b/src/gallium/frontends/dri/dri_context.c
+index 21251fdf839e..3280b16e0e60 100644
+--- a/src/gallium/frontends/dri/dri_context.c
++++ b/src/gallium/frontends/dri/dri_context.c
+@@ -38,7 +38,7 @@
+ #include "pipe-loader/pipe_loader.h"
+ #include "state_tracker/st_context.h"
+ 
+-#include "util/u_cpu_detect.h"
++#include "util/u_driconf.h"
+ #include "util/u_memory.h"
+ #include "util/u_debug.h"
+ 
+@@ -106,32 +106,7 @@ dri_create_context(struct dri_screen *screen,
+                             ctx->st, st_context_invalidate_state);
+    }
+ 
+-   /* order of precedence (least to most):
+-    * - driver setting
+-    * - app setting
+-    * - user setting
+-    */
+-   bool enable_glthread = driQueryOptionb(&screen->dev->option_cache, "mesa_glthread_driver");
+-
+-   /* always disable glthread by default if fewer than 5 "big" CPUs are active */
+-   unsigned nr_big_cpus = util_get_cpu_caps()->nr_big_cpus;
+-   if (util_get_cpu_caps()->nr_cpus < 4 || (nr_big_cpus && nr_big_cpus < 5))
+-      enable_glthread = false;
+-
+-   int app_enable_glthread = driQueryOptioni(&screen->dev->option_cache, "mesa_glthread_app_profile");
+-   if (app_enable_glthread != -1) {
+-      /* if set (not -1), apply the app setting */
+-      enable_glthread = app_enable_glthread == 1;
+-   }
+-   if (os_get_option("mesa_glthread")) {
+-      /* only apply the env var if set */
+-      bool user_enable_glthread = debug_get_bool_option("mesa_glthread", false);
+-      if (user_enable_glthread != enable_glthread) {
+-         /* print warning to mimic old behavior */
+-         fprintf(stderr, "ATTENTION: default value of option mesa_glthread overridden by environment.\n");
+-      }
+-      enable_glthread = user_enable_glthread;
+-   }
++   bool enable_glthread = u_driconf_glthread_enabled(&screen->dev->option_cache);
+ 
+    if (!thread_safe)
+       enable_glthread = false;
+-- 
+GitLab
+

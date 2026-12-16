@@ -1,0 +1,108 @@
+From 8bda1e8eabc1e0428ea2406751f0ae09592e1567 Mon Sep 17 00:00:00 2001
+From: Mike Blumenkrantz <michael.blumenkrantz@gmail.com>
+Date: Mon, 19 Oct 2026 12:08:04 -0400
+Subject: [PATCH] wgl: parse the driconf options of the created driver
+
+wgl only knew the gallium options, so driver defaults like zink's
+mesa_glthread_driver never applied; merge them in like the pipe loader
+does
+
+Generated-by: LLM
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/45387>
+---
+ src/gallium/frontends/wgl/stw_device.c | 16 +++++++++++++++-
+ src/gallium/frontends/wgl/stw_winsys.h |  6 ++++++
+ src/gallium/targets/wgl/wgl.c          | 19 +++++++++++++++++++
+ 3 files changed, 40 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 26cbea23289b..243261fa1969 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -102,7 +102,21 @@ static void
+ init_options()
+ {
+    const char *driver_name = stw_dev->stw_winsys->get_name ? stw_dev->stw_winsys->get_name() : NULL;
+-   driParseOptionInfo(&stw_dev->option_info, gallium_driconf, ARRAY_SIZE(gallium_driconf));
++   unsigned driver_count = 0;
++   const driOptionDescription *driver_driconf =
++      stw_dev->stw_winsys->get_driconf ? stw_dev->stw_winsys->get_driconf(&driver_count) : NULL;
++
++   /* driver options come last so their defaults win, like in the pipe loader */
++   if (driver_count) {
++      unsigned count = ARRAY_SIZE(gallium_driconf) + driver_count;
++      driOptionDescription *merged = malloc(count * sizeof(*merged));
++      memcpy(merged, gallium_driconf, sizeof(gallium_driconf));
++      memcpy(&merged[ARRAY_SIZE(gallium_driconf)], driver_driconf, driver_count * sizeof(*merged));
++      driParseOptionInfo(&stw_dev->option_info, merged, count);
++      free(merged);
++   } else {
++      driParseOptionInfo(&stw_dev->option_info, gallium_driconf, ARRAY_SIZE(gallium_driconf));
++   }
+    driParseConfigFiles(&stw_dev->option_cache, &stw_dev->option_info,
+                        &(driConfigFileParseParams) {
+                           .driverName = driver_name ? driver_name : "",
+diff --git a/src/gallium/frontends/wgl/stw_winsys.h b/src/gallium/frontends/wgl/stw_winsys.h
+index b710340de59a..0a268f21ce52 100644
+--- a/src/gallium/frontends/wgl/stw_winsys.h
++++ b/src/gallium/frontends/wgl/stw_winsys.h
+@@ -135,6 +135,12 @@ struct stw_winsys
+     */
+    const char *
+    (*get_name)(void);
++
++   /**
++    * Get the driconf options of the screen that was created (optional)
++    */
++   const struct driOptionDescription *
++   (*get_driconf)(unsigned *count);
+ };
+ 
+ bool
+diff --git a/src/gallium/targets/wgl/wgl.c b/src/gallium/targets/wgl/wgl.c
+index ade8397aaed9..100753a18bf7 100644
+--- a/src/gallium/targets/wgl/wgl.c
++++ b/src/gallium/targets/wgl/wgl.c
+@@ -37,6 +37,7 @@
+ #include <windows.h>
+ 
+ #include "util/u_debug.h"
++#include "util/driconf.h"
+ #include "stw_winsys.h"
+ #include "stw_device.h"
+ #include "gdi/gdi_sw_winsys.h"
+@@ -242,6 +243,23 @@ wgl_get_name(void)
+    return created_driver_name;
+ }
+ 
++static const driOptionDescription *
++wgl_get_driconf(unsigned *count)
++{
++#ifdef GALLIUM_ZINK
++   static const driOptionDescription zink_driconf[] = {
++      #include "zink/driinfo_zink.h"
++   };
++
++   if (use_zink) {
++      *count = ARRAY_SIZE(zink_driconf);
++      return zink_driconf;
++   }
++#endif
++   *count = 0;
++   return NULL;
++}
++
+ 
+ static const struct stw_winsys stw_winsys = {
+    &wgl_screen_create,
+@@ -256,6 +274,7 @@ static const struct stw_winsys stw_winsys = {
+    NULL, /* compose */
+    &wgl_create_framebuffer,
+    &wgl_get_name,
++   &wgl_get_driconf,
+ };
+ 
+ 
+-- 
+GitLab
+

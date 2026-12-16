@@ -1,0 +1,118 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 8bff335..638fcea 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -274,6 +274,7 @@ wgl_initialize_impl(_EGLDisplay *disp, HDC hdc)
+       disp->Extensions.KHR_gl_colorspace = EGL_TRUE;
+ 
+    disp->Extensions.KHR_create_context = EGL_TRUE;
++   disp->Extensions.KHR_create_context_no_error = EGL_TRUE;
+ 
+    disp->Extensions.KHR_image_base = EGL_TRUE;
+    disp->Extensions.KHR_gl_renderbuffer_image = EGL_TRUE;
+@@ -451,7 +452,7 @@ wgl_create_context(_EGLDisplay *disp, _EGLConfig *conf, _EGLContext *share_list,
+    wgl_ctx->ctx = stw_create_context_attribs(
+       disp->PlatformDisplay, 0, shared, &wgl_dpy->base,
+       wgl_ctx->base.ClientMajorVersion, wgl_ctx->base.ClientMinorVersion, flags,
+-      profile_mask, stw_config, resetStrategy);
++      profile_mask, stw_config, resetStrategy, (BOOL) wgl_ctx->base.NoError);
+ 
+    if (!wgl_ctx->ctx)
+       goto cleanup;
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index 9e4e07b..a4f8a6e 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -145,7 +145,7 @@ DrvCreateLayerContext(HDC hdc, INT iLayerPlane)
+ 
+    struct stw_context *ctx = stw_create_context_attribs(hdc, iLayerPlane, NULL, stw_dev->fscreen, 1, 0, 0,
+                                                         WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,
+-                                                        pfi, WGL_NO_RESET_NOTIFICATION_ARB);
++                                                        pfi, WGL_NO_RESET_NOTIFICATION_ARB, FALSE);
+    if (!ctx)
+       return 0;
+ 
+@@ -166,7 +166,8 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                            int majorVersion, int minorVersion,
+                            int contextFlags, int profileMask,
+                            const struct stw_pixelformat_info *pfi,
+-                           int resetStrategy)
++                           int resetStrategy,
++                           BOOL no_error)
+ {
+    struct st_context_attribs attribs;
+    struct stw_context *ctx = NULL;
+@@ -205,10 +206,12 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+       attribs.context_flags |= PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET;
+ 
+    /* GL_KHR_no_error, opt-in the same way as the DRI frontend does it
+-    * (MESA_NO_ERROR or the mesa_no_error driconf option).  This skips the
+-    * per-call error checks in Mesa, which is worth a few percent in
+-    * CPU-bound applications that never look at glGetError. */
+-   if (debug_get_bool_option("MESA_NO_ERROR", false) ||
++    * (WGL_CONTEXT_OPENGL_NO_ERROR_ARB, MESA_NO_ERROR or the mesa_no_error
++    * driconf option).  This skips the per-call error checks in Mesa, which is
++    * worth a few percent in CPU-bound applications that never look at
++    * glGetError. */
++   if (no_error ||
++       debug_get_bool_option("MESA_NO_ERROR", false) ||
+        driQueryOptionb(&stw_dev->option_cache, "mesa_no_error"))
+       attribs.flags |= ST_CONTEXT_FLAG_NO_ERROR;
+ 
+diff --git a/src/gallium/frontends/wgl/stw_context.h b/src/gallium/frontends/wgl/stw_context.h
+index ab4bbd0..e1ffc7a 100644
+--- a/src/gallium/frontends/wgl/stw_context.h
++++ b/src/gallium/frontends/wgl/stw_context.h
+@@ -59,7 +59,8 @@ struct stw_context *stw_create_context_attribs(HDC hdc, INT iLayerPlane,
+                                                int majorVersion, int minorVersion,
+                                                int contextFlags, int profileMask,
+                                                const struct stw_pixelformat_info *pfi,
+-                                               int resetStrategy);
++                                               int resetStrategy,
++                                               BOOL no_error);
+ 
+ DHGLRC stw_create_context_handle(struct stw_context *context, DHGLRC handle);
+ 
+diff --git a/src/gallium/frontends/wgl/stw_ext_context.c b/src/gallium/frontends/wgl/stw_ext_context.c
+index 590530e..6bef190 100644
+--- a/src/gallium/frontends/wgl/stw_ext_context.c
++++ b/src/gallium/frontends/wgl/stw_ext_context.c
+@@ -78,6 +78,7 @@ wglCreateContextAttribsARB(HDC hDC, HGLRC hShareContext, const int *attribList)
+    int contextFlags = 0x0;
+    int profileMask = WGL_CONTEXT_CORE_PROFILE_BIT_ARB;
+    int resetStrategy = WGL_NO_RESET_NOTIFICATION_ARB;
++   BOOL noError = FALSE;
+    int i;
+    BOOL done = false;
+    const int contextFlagsAll = (WGL_CONTEXT_DEBUG_BIT_ARB |
+@@ -109,6 +110,9 @@ wglCreateContextAttribsARB(HDC hDC, HGLRC hShareContext, const int *attribList)
+          case WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB:
+             resetStrategy = attribList[++i];
+             break;
++         case WGL_CONTEXT_OPENGL_NO_ERROR_ARB:
++            noError = attribList[++i] != 0;
++            break;
+          case 0:
+             /* end of list */
+             done = true;
+@@ -231,7 +235,7 @@ wglCreateContextAttribsARB(HDC hDC, HGLRC hShareContext, const int *attribList)
+                                                                stw_dev->fscreen,
+                                                                majorVersion, minorVersion,
+                                                                contextFlags, profileMask, pfi,
+-                                                               resetStrategy);
++                                                               resetStrategy, noError);
+ 
+       if (!stw_ctx) {
+          pfnwglDeleteContext(context);
+diff --git a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+index b23189e..1a63aa7 100644
+--- a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
++++ b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+@@ -36,6 +36,7 @@
+ 
+ static const char *stw_extension_string = 
+    "WGL_ARB_create_context "
++   "WGL_ARB_create_context_no_error "
+    "WGL_ARB_create_context_profile "
+    "WGL_ARB_create_context_robustness "
+    "WGL_ARB_extensions_string "

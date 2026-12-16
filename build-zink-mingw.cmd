@@ -125,7 +125,10 @@ call :apply patches\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\experiment-zink-lazy-barrier.patch || exit /b 1
 @REM call :apply patches\experiment-zink-swapchain-acquire-stage.patch || exit /b 1
 call :apply patches\experiment-zink-update-barriers-batch.patch || exit /b 1
-call :apply patches\experiment-zink-function-barrier-batch.patch || exit /b 1
+@REM call :apply patches\experiment-zink-function-barrier-batch.patch || exit /b 1
+@REM --- optional upstream glthread test (apply after current stable stack) ---
+call :apply patches\experiment-zink-upstream-glthread-test.patch || exit /b 1
+call :apply patches\experiment-zink-vtn-specialization.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 

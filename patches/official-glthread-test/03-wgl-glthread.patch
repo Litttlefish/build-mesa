@@ -1,0 +1,217 @@
+From af202e829c734d31076cf6c0d47c907f993d5d4d Mon Sep 17 00:00:00 2001
+From: Mike Blumenkrantz <michael.blumenkrantz@gmail.com>
+Date: Mon, 19 Oct 2026 12:11:58 -0400
+Subject: [PATCH] wgl: support glthread
+
+enable glthread like the dri frontend does and finish it wherever wgl
+uses the context from the app thread, including before swaps take the
+framebuffer lock that glthread takes to validate the framebuffer
+
+viewperf2020 composites, zink on rtx 4080 (windows), fps:
+
+           before    after
+creo       134.74   152.76
+catia      155.20   169.35
+snx        779.27   823.17
+maya       665.08   684.01
+sw         618.28   598.62
+
+Generated-by: LLM
+Part-of: <https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/45387>
+---
+ src/gallium/frontends/wgl/stw_context.c     | 18 +++++++++++++++++-
+ src/gallium/frontends/wgl/stw_device.c      | 12 ++++++++++++
+ src/gallium/frontends/wgl/stw_framebuffer.c |  8 ++++++++
+ src/gallium/frontends/wgl/stw_image.c       |  5 +++++
+ src/gallium/frontends/wgl/stw_st.c          |  3 +++
+ 5 files changed, 45 insertions(+), 1 deletion(-)
+
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index f0f543c243b4..23010f89426b 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -52,6 +52,8 @@
+ #include "stw_tls.h"
+ 
+ #include "main/context.h"
++#include "main/glthread.h"
++#include "util/u_driconf.h"
+ 
+ struct stw_context *
+ stw_current_context(void)
+@@ -109,6 +111,8 @@ DrvShareLists(DHGLRC dhglrc1, DHGLRC dhglrc2)
+    ctx2 = stw_lookup_context_locked( dhglrc2 );
+ 
+    if (ctx1 && ctx2) {
++      _mesa_glthread_finish(ctx1->st->ctx);
++      _mesa_glthread_finish(ctx2->st->ctx);
+       ret = _mesa_share_state(ctx2->st->ctx, ctx1->st->ctx);
+       ctx1->shared = true;
+       ctx2->shared = true;
+@@ -257,6 +261,10 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+                             st_context_invalidate_state);
+    }
+ 
++   /* Do this last. */
++   if (u_driconf_glthread_enabled(&stw_dev->option_cache))
++      _mesa_glthread_init(ctx->st->ctx);
++
+    return ctx;
+ 
+ no_st_ctx:
+@@ -299,6 +307,8 @@ stw_create_context_handle(struct stw_context *ctx, DHGLRC handle)
+ void
+ stw_destroy_context(struct stw_context *ctx)
+ {
++   _mesa_glthread_finish(ctx->st->ctx);
++
+    if (ctx->hud) {
+       hud_destroy(ctx->hud, NULL);
+    }
+@@ -326,8 +336,10 @@ DrvDeleteContext(DHGLRC dhglrc)
+       struct stw_context *curctx = stw_current_context();
+ 
+       /* Unbind current if deleting current context. */
+-      if (curctx == ctx)
++      if (curctx == ctx) {
++         _mesa_glthread_finish(ctx->st->ctx);
+          st_api_make_current(NULL, NULL, NULL);
++      }
+ 
+       stw_destroy_context(ctx);
+       ret = true;
+@@ -443,6 +455,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+             return true;
+          }
+       } else {
++         _mesa_glthread_finish(old_ctx->st->ctx);
++
+          if (old_ctx->shared ||
+             /* Using a winsys framebuffer effectively means that there's sharing since another
+              * context might end up using the same resources. */
+@@ -467,6 +481,8 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+    }
+ 
+    if (ctx) {
++      _mesa_glthread_finish(ctx->st->ctx);
++
+       if (ctx->pfi && fb && fb->pfi != ctx->pfi) {
+          SetLastError(ERROR_INVALID_PIXEL_FORMAT);
+          goto fail;
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index 243261fa1969..dae1f8da3b7a 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -45,6 +45,8 @@
+ #include "stw_tls.h"
+ #include "stw_framebuffer.h"
+ #include "stw_st.h"
++#include "stw_context.h"
++#include "hud/hud_context.h"
+ 
+ 
+ struct stw_device *stw_dev = NULL;
+@@ -70,6 +72,15 @@ get_refresh_rate(void)
+ #endif /* _GAMING_XBOX */
+ }
+ 
++static void
++stw_set_background_context(struct st_context *st, struct util_queue_monitoring *queue_info)
++{
++   struct stw_context *ctx = (struct stw_context *)st->frontend_context;
++
++   if (ctx->hud)
++      hud_add_queue_for_monitoring(ctx->hud, queue_info);
++}
++
+ static bool
+ init_screen(const struct stw_winsys *stw_winsys, HDC hdc)
+ {
+@@ -162,6 +173,7 @@ stw_init(const struct stw_winsys *stw_winsys)
+     * resized unless we check on glViewport.
+     */
+    stw_dev->fscreen->broken_invalidate = true;
++   stw_dev->fscreen->set_background_context = stw_set_background_context;
+ 
+    InitializeCriticalSection(&stw_dev->screen_mutex);
+    InitializeCriticalSection(&stw_dev->ctx_mutex);
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index 79f4705f344d..d66679b8ee27 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -26,6 +26,7 @@
+  **************************************************************************/
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include <windows.h>
+ 
+@@ -773,6 +774,13 @@ DrvSwapBuffers(HDC hdc)
+    if (!stw_dev)
+       return false;
+ 
++   /* glthread validates the framebuffer under its lock, so finish before
++    * taking it
++    */
++   struct stw_context *ctx = stw_current_context();
++   if (ctx)
++      _mesa_glthread_finish(ctx->st->ctx);
++
+    fb = stw_framebuffer_from_hdc( hdc );
+    if (fb == NULL)
+       return false;
+diff --git a/src/gallium/frontends/wgl/stw_image.c b/src/gallium/frontends/wgl/stw_image.c
+index 203a7c23a2c2..527999e07c67 100644
+--- a/src/gallium/frontends/wgl/stw_image.c
++++ b/src/gallium/frontends/wgl/stw_image.c
+@@ -28,6 +28,7 @@
+ #include <main/mtypes.h>
+ #include <main/texobj.h>
+ #include <state_tracker/st_context.h>
++#include <main/glthread.h>
+ #include <state_tracker/st_texture.h>
+ 
+ #include "stw_image.h"
+@@ -42,6 +43,8 @@ stw_create_image_from_texture(struct stw_context *ctx, GLenum gl_target, GLuint
+    struct pipe_resource *tex;
+    GLuint face = 0;
+ 
++   _mesa_glthread_finish(gl_ctx);
++
+    obj = _mesa_lookup_texture(gl_ctx, texture);
+    if (!obj || obj->Target != gl_target) {
+       *error = STW_IMAGE_ERROR_BAD_PARAMETER;
+@@ -93,6 +96,8 @@ stw_create_image_from_renderbuffer(struct stw_context *ctx, GLuint renderbuffer,
+    struct gl_renderbuffer *rb;
+    struct pipe_resource *tex;
+ 
++   _mesa_glthread_finish(gl_ctx);
++
+    /* Section 3.9 (EGLImage Specification and Management) of the EGL 1.5
+     * specification says:
+     *
+diff --git a/src/gallium/frontends/wgl/stw_st.c b/src/gallium/frontends/wgl/stw_st.c
+index 4140fb588a82..717cef04299d 100644
+--- a/src/gallium/frontends/wgl/stw_st.c
++++ b/src/gallium/frontends/wgl/stw_st.c
+@@ -31,6 +31,7 @@
+ #include "pipe/p_state.h"
+ 
+ #include "state_tracker/st_context.h"
++#include "main/glthread.h"
+ 
+ #include "stw_st.h"
+ #include "stw_device.h"
+@@ -402,6 +403,8 @@ stw_st_flush(struct st_context *st,
+    struct pipe_fence_handle **pfence = NULL;
+    struct pipe_fence_handle *fence = NULL;
+ 
++   _mesa_glthread_finish(st->ctx);
++
+    args.st = st;
+    args.stwfb = stwfb;
+    args.flags = flags;
+-- 
+GitLab
+
