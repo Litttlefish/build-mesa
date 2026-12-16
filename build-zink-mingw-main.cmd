@@ -109,6 +109,7 @@ rem  tree is a no-op.
 call :apply patches\mesa-main\00-gallium-static-build.patch    || exit /b 1
 call :apply patches\mesa-main\00-zink-static-build.patch       || exit /b 1
 call :apply patches\mesa-main\00-zink-swapchain-fix.patch      || exit /b 1
+call :apply patches\mesa-main\00-windows-shader-cache-db.patch      || exit /b 1
 call :apply patches\mesa-main\02-stw-no-error.patch || exit /b 1
 call :apply patches\mesa-main\03-wgl-kopper-loader-info.patch || exit /b 1
 call :apply patches\mesa-main\05-util-futex-timeout.patch || exit /b 1
@@ -119,6 +120,8 @@ call :apply patches\mesa-main\09-wgl-no-error-attribute.patch || exit /b 1
 call :apply patches\mesa-main\10-win-thread-priorities.patch || exit /b 1
 call :apply patches\mesa-main\11-zink-disable-clientptr-windows.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
+call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
+call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
 
@@ -145,6 +148,7 @@ if /i "%FLAVOR%"=="avx2" (
     -Degl=disabled ^
     -Dgles1=disabled ^
     -Dgles2=disabled ^
+    -Dshader-cache=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
     -Dc_link_args="-flto=thin -Wl,--fat-lto-objects -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--as-needed -static" ^
@@ -169,6 +173,7 @@ if /i "%FLAVOR%"=="avx2" (
     -Degl=disabled ^
     -Dgles1=disabled ^
     -Dgles2=disabled ^
+    -Dshader-cache=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffat-lto-objects  -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
     -Dc_link_args="-flto=thin -Wl,--fat-lto-objects -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--strip-all, -Wl,--gc-sections -Wl,--as-needed -static" ^

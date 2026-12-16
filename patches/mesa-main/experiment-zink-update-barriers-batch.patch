@@ -1,0 +1,196 @@
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index e9a7918..677198c 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -301,6 +301,8 @@ zink_context_destroy(struct pipe_context *pctx)
+       pipe_resource_reference(res, NULL);
+    }
+    util_dynarray_fini(&ctx->di.global_bindings);
++   util_dynarray_fini(&ctx->barrier_batch.memory_barriers);
++   util_dynarray_fini(&ctx->barrier_batch.image_barriers);
+ 
+    if (!p_atomic_read_relaxed(&screen->base.num_contexts))
+       zink_bo_release_unused(screen);
+@@ -6362,6 +6364,8 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
+    _mesa_set_init(&ctx->update_barriers[1][1], ctx, _mesa_hash_pointer, _mesa_key_pointer_equal);
+    ctx->need_barriers[0] = &ctx->update_barriers[0][0];
+    ctx->need_barriers[1] = &ctx->update_barriers[1][0];
++   util_dynarray_init(&ctx->barrier_batch.memory_barriers, ctx);
++   util_dynarray_init(&ctx->barrier_batch.image_barriers, ctx);
+ 
+    slab_create_child(&ctx->transfer_pool, &screen->transfer_pool);
+    slab_create_child(&ctx->transfer_pool_unsync, &screen->transfer_pool);
+@@ -6734,6 +6738,7 @@ zink_update_barriers(struct zink_context *ctx, bool is_compute,
+    ctx->need_barriers[is_compute] = &ctx->update_barriers[is_compute][ctx->barrier_set_idx[is_compute]];
+    bool general_layout = zink_screen(ctx->base.screen)->driver_workarounds.general_layout;
+    ASSERTED bool check_rp = ctx->in_rp && ctx->dynamic_fb.tc_info.zsbuf_invalidate;
++   zink_barrier_batch_begin(ctx);
+    set_foreach(need_barriers, he) {
+       struct zink_resource *res = (struct zink_resource *)he->key;
+       if (res->bind_count[is_compute]) {
+@@ -6775,6 +6780,7 @@ zink_update_barriers(struct zink_context *ctx, bool is_compute,
+       if (!need_barriers->entries)
+          break;
+    }
++   zink_barrier_batch_end(ctx);
+ }
+ 
+ /**
+diff --git a/src/gallium/drivers/zink/zink_context.h b/src/gallium/drivers/zink/zink_context.h
+index aeb1a1d..9f59706 100644
+--- a/src/gallium/drivers/zink/zink_context.h
++++ b/src/gallium/drivers/zink/zink_context.h
+@@ -219,6 +219,10 @@ zink_resource_buffer_transfer_dst_barrier(struct zink_context *ctx, struct zink_
+ void
+ zink_synchronization_init(struct zink_screen *screen);
+ void
++zink_barrier_batch_begin(struct zink_context *ctx);
++void
++zink_barrier_batch_end(struct zink_context *ctx);
++void
+ zink_update_descriptor_refs(struct zink_context *ctx, bool compute);
+ void
+ zink_init_vk_sample_locations(struct zink_context *ctx, VkSampleLocationsInfoEXT *loc);
+diff --git a/src/gallium/drivers/zink/zink_synchronization.cpp b/src/gallium/drivers/zink/zink_synchronization.cpp
+index 795d4bb..b4b75f6 100644
+--- a/src/gallium/drivers/zink/zink_synchronization.cpp
++++ b/src/gallium/drivers/zink/zink_synchronization.cpp
+@@ -90,6 +90,94 @@ zink_resource_image_barrier2_init(VkImageMemoryBarrier2 *imb, struct zink_resour
+    };
+ }
+ 
++static void
++zink_barrier_batch_flush(struct zink_context *ctx)
++{
++   struct zink_barrier_batch *batch = &ctx->barrier_batch;
++
++   if (!batch->active)
++      return;
++
++   uint32_t memory_count = util_dynarray_num_elements(&batch->memory_barriers, VkMemoryBarrier2);
++   uint32_t image_count = util_dynarray_num_elements(&batch->image_barriers, VkImageMemoryBarrier2);
++   if (batch->cmdbuf != VK_NULL_HANDLE && (memory_count || image_count)) {
++      VkDependencyInfo dep = {
++         VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
++         NULL,
++         0,
++         memory_count,
++         (const VkMemoryBarrier2 *)batch->memory_barriers.data,
++         0,
++         NULL,
++         image_count,
++         (const VkImageMemoryBarrier2 *)batch->image_barriers.data
++      };
++      VKCTX(CmdPipelineBarrier2)(batch->cmdbuf, &dep);
++   }
++
++   util_dynarray_clear(&batch->memory_barriers);
++   util_dynarray_clear(&batch->image_barriers);
++   batch->cmdbuf = VK_NULL_HANDLE;
++}
++
++static bool
++zink_barrier_batch_append_memory(struct zink_context *ctx, VkCommandBuffer cmdbuf,
++                                 const VkMemoryBarrier2 *barrier)
++{
++   struct zink_barrier_batch *batch = &ctx->barrier_batch;
++
++   if (!batch->active)
++      return false;
++   if (batch->cmdbuf != cmdbuf) {
++      zink_barrier_batch_flush(ctx);
++      batch->cmdbuf = cmdbuf;
++   }
++   util_dynarray_append(&batch->memory_barriers, *barrier);
++   return true;
++}
++
++static bool
++zink_barrier_batch_append_image(struct zink_context *ctx, VkCommandBuffer cmdbuf,
++                                const VkImageMemoryBarrier2 *barrier)
++{
++   struct zink_barrier_batch *batch = &ctx->barrier_batch;
++
++   if (!batch->active)
++      return false;
++   if (batch->cmdbuf != cmdbuf) {
++      zink_barrier_batch_flush(ctx);
++      batch->cmdbuf = cmdbuf;
++   }
++   util_dynarray_append(&batch->image_barriers, *barrier);
++   return true;
++}
++
++void
++zink_barrier_batch_begin(struct zink_context *ctx)
++{
++   struct zink_barrier_batch *batch = &ctx->barrier_batch;
++   struct zink_screen *screen = zink_screen(ctx->base.screen);
++
++   if (batch->active || zink_tracing ||
++       !(screen->info.have_vulkan13 || screen->info.have_KHR_synchronization2))
++      return;
++
++   util_dynarray_clear(&batch->memory_barriers);
++   util_dynarray_clear(&batch->image_barriers);
++   batch->cmdbuf = VK_NULL_HANDLE;
++   batch->active = true;
++}
++
++void
++zink_barrier_batch_end(struct zink_context *ctx)
++{
++   if (!ctx->barrier_batch.active)
++      return;
++
++   zink_barrier_batch_flush(ctx);
++   ctx->barrier_batch.active = false;
++}
++
+ static inline bool
+ is_shader_pipline_stage(VkPipelineStageFlags pipeline)
+ {
+@@ -306,6 +394,8 @@ struct emit_memory_barrier<barrier_KHR_synchronzation2> {
+           imb.srcAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT && imb.dstAccessMask & VK_ACCESS_SHADER_READ_BIT &&
+           !ctx->unordered_blitting && cmdbuf == ctx->bs->cmdbuf)
+          ctx->last_transfer_sync = ctx->rp_counter;
++      if (zink_barrier_batch_append_image(ctx, cmdbuf, &imb))
++         return;
+       VKCTX(CmdPipelineBarrier2)(cmdbuf, &dep);
+    }
+ 
+@@ -340,6 +430,8 @@ struct emit_memory_barrier<barrier_KHR_synchronzation2> {
+           bmb.srcAccessMask & VK_ACCESS_TRANSFER_WRITE_BIT && bmb.dstAccessMask & VK_ACCESS_SHADER_READ_BIT &&
+           !ctx->unordered_blitting && cmdbuf == ctx->bs->cmdbuf)
+          ctx->last_transfer_sync = ctx->rp_counter;
++      if (zink_barrier_batch_append_memory(ctx, cmdbuf, &bmb))
++         return;
+       VKCTX(CmdPipelineBarrier2)(cmdbuf, &dep);
+    }
+ };
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index cb0fe7d..ac6c653 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -2002,6 +2002,13 @@ struct zink_list_restart {
+    } pending[ZINK_LIST_RESTART_STATS_SLOTS];
+ };
+ 
++struct zink_barrier_batch {
++   bool active;
++   VkCommandBuffer cmdbuf;
++   struct util_dynarray memory_barriers;
++   struct util_dynarray image_barriers;
++};
++
+ /* draws read and write members all over this struct, and with tc the members marked
+  * "app thread" are used from another thread at the same time: moving or resizing members
+  * changes which of them share a cache line, so benchmark such changes on their own
+@@ -2254,6 +2261,7 @@ struct zink_context {
+    struct set update_barriers[2][2]; //[gfx, compute][current, next]
+    uint8_t barrier_set_idx[2];
+    unsigned memory_barrier;
++   struct zink_barrier_batch barrier_batch;
+ 
+    uint32_t ds3_states;
+    unsigned work_count;
