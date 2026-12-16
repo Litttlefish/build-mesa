@@ -135,19 +135,20 @@ index 79f1dcd..02ec2fe 100644
  
  static const char *
 diff --git a/src/gallium/frontends/wgl/stw_ext_swapinterval.c b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-index 87a620a..d32862c 100644
+index 87a620a..e431540 100644
 --- a/src/gallium/frontends/wgl/stw_ext_swapinterval.c
 +++ b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
-@@ -28,28 +28,51 @@
- 
- #include <windows.h>
+@@ -26,6 +26,9 @@
+  * 
+  **************************************************************************/
  
 +#include "pipe/p_context.h"
 +#include "state_tracker/st_context.h"
 +
- #define WGL_WGLEXT_PROTOTYPES
+ #include <windows.h>
  
- #include <GL/gl.h>
+ #define WGL_WGLEXT_PROTOTYPES
+@@ -34,22 +37,42 @@
  #include <GL/wglext.h>
  #include "util/u_debug.h"
  #include "stw_device.h"
