@@ -1,0 +1,45 @@
+diff --git a/src/util/u_thread.c b/src/util/u_thread.c
+index d1cf085..278494a 100644
+--- a/src/util/u_thread.c
++++ b/src/util/u_thread.c
+@@ -117,8 +117,39 @@ void u_thread_setname( const char *name )
+ #else
+ #warning Not sure how to call pthread_setname_np
+ #endif
+-#endif
++#elif DETECT_OS_WINDOWS
++   /* On Linux the thread name is limited to 15 bytes, so util_queue_init()
++    * prefixes it with a possibly truncated "<process>:" (e.g. the queue name
++    * becomes "javaw.ex:gdrv" for the "gdrv" queue).  SetThreadDescription()
++    * has no such limit and the process prefix only hides the useful part,
++    * so drop it and expose just the queue name + thread index ("gdrv0"). */
++   const char *colon = strrchr(name, ':');
++
++   if (colon)
++      name = colon + 1;
++
++   /* SetThreadDescription() only exists since Windows 10 1607, and importing
++    * it directly would make the DLL fail to load on Windows 8.1.  Resolve it
++    * dynamically instead; the build still targets min-windows-version=8. */
++   typedef HRESULT (WINAPI *PFN_SETTHREADDESCRIPTION)(HANDLE, PCWSTR);
++   static PFN_SETTHREADDESCRIPTION set_thread_description;
++   if (!set_thread_description) {
++      HMODULE kernel32 = GetModuleHandleA("kernel32.dll");
++
++      if (kernel32)
++         set_thread_description =
++            (PFN_SETTHREADDESCRIPTION)(void *)GetProcAddress(kernel32, "SetThreadDescription");
++   }
++
++   if (set_thread_description) {
++      WCHAR wname[64];
++
++      if (MultiByteToWideChar(CP_UTF8, 0, name, -1, wname, ARRAY_SIZE(wname)))
++         set_thread_description(GetCurrentThread(), wname);
++   }
++#else
+    (void)name;
++#endif
+ }
+ 
+ bool

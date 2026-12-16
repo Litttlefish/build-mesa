@@ -1,0 +1,105 @@
+diff --git a/src/egl/main/egl.def.in b/src/egl/main/egl.def.in
+index 1e6cf18..94d2ecd 100644
+--- a/src/egl/main/egl.def.in
++++ b/src/egl/main/egl.def.in
+@@ -48,3 +48,5 @@ eglWaitSync@12
+ MesaGLInteropEGLQueryDeviceInfo
+ MesaGLInteropEGLExportObject
+ MesaGLInteropEGLFlushObjects
++
++_mesa_glapi_get_dispatch
+diff --git a/src/egl/meson.build b/src/egl/meson.build
+index 1d68382..c1e5592 100644
+--- a/src/egl/meson.build
++++ b/src/egl/meson.build
+@@ -191,6 +191,9 @@ if egl_native_platform != ''
+ endif
+ 
+ link_whole_for_egl = []
++if with_platform_windows
++  link_whole_for_egl += libgallium_wgl
++endif
+ if with_apitrace and not with_glvnd
+   apitrace_egl_rename_h = custom_target(
+     'apitrace_egl_rename.h',
+diff --git a/src/gallium/targets/libgl-gdi/meson.build b/src/gallium/targets/libgl-gdi/meson.build
+index b65a7c4..f7ae5bc 100644
+--- a/src/gallium/targets/libgl-gdi/meson.build
++++ b/src/gallium/targets/libgl-gdi/meson.build
+@@ -18,8 +18,9 @@ libopengl32 = shared_library(
+     inc_include, inc_wgl, inc_src, inc_gallium,
+   ],
+   link_with : [
+-    libgallium_wgl, libglapi_bridge
++    libgallium_wgl, libglapi_bridge, libvulkan_util
+   ],
++  link_whole : [ libgallium_wgl ],
+   dependencies : [
+     idep_mesautil
+   ],
+diff --git a/src/gallium/targets/wgl/meson.build b/src/gallium/targets/wgl/meson.build
+index 3a194b3..e8418af 100644
+--- a/src/gallium/targets/wgl/meson.build
++++ b/src/gallium/targets/wgl/meson.build
+@@ -11,10 +11,9 @@ wgl_def = custom_target(
+ )
+ 
+ gallium_wgl_name = get_option('gallium-wgl-dll-name')
+-libgallium_wgl = shared_library(
++libgallium_wgl = static_library(
+   gallium_wgl_name,
+   ['wgl.c'],
+-  vs_module_defs : wgl_def,
+   include_directories : [
+     inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux, inc_wgl, inc_gallium_winsys, inc_gallium_winsys_sw, inc_gallium_drivers,
+   ],
+diff --git a/src/mesa/glapi/es1api/meson.build b/src/mesa/glapi/es1api/meson.build
+index 085f364..a7ee52e 100644
+--- a/src/mesa/glapi/es1api/meson.build
++++ b/src/mesa/glapi/es1api/meson.build
+@@ -74,7 +74,7 @@ libglesv1_cm = shared_library(
+   gnu_symbol_visibility : 'hidden',
+   link_args : [ld_args_gc_sections, ld_args_apitrace],
+   include_directories : [inc_mesa, inc_src, inc_include],
+-  link_with : shared_glapi_lib,
++  link_with : libegl,
+   link_whole : es1_apitrace_link_whole,
+   dependencies : [dep_thread, dep_libdrm, dep_m, dep_dl, idep_mesautilc11],
+   soversion : host_machine.system() == 'windows' ? '' : '1',
+diff --git a/src/mesa/glapi/es2api/meson.build b/src/mesa/glapi/es2api/meson.build
+index 4f53af5..b3be7cb 100644
+--- a/src/mesa/glapi/es2api/meson.build
++++ b/src/mesa/glapi/es2api/meson.build
+@@ -74,7 +74,7 @@ libgles2 = shared_library(
+   gnu_symbol_visibility : 'hidden',
+   link_args : [ld_args_gc_sections, ld_args_apitrace],
+   include_directories : [inc_mesa, inc_src, inc_include],
+-  link_with : shared_glapi_lib,
++  link_with : libegl,
+   link_whole : es2_apitrace_link_whole,
+   dependencies : [dep_thread, dep_libdrm, dep_m, dep_dl, idep_mesautilc11],
+   soversion : host_machine.system() == 'windows' ? '' : '2',
+diff --git a/src/meson.build b/src/meson.build
+index a011502..bfdd901 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -129,6 +129,9 @@ endif
+ if with_gallium_or_lvp
+   subdir('gallium')
+ endif
++if with_egl
++  subdir('egl')
++endif
+ # These require libgallium (shared_glapi_lib)
+ if with_gallium and (with_glx != 'disabled' or with_egl)
+   if with_gles1 and not with_glvnd
+@@ -156,9 +159,6 @@ else
+   dep_gbm = null_dep
+ endif
+ 
+-if with_egl
+-  subdir('egl')
+-endif
+ if with_gallium
+   if with_glx == 'dri' or with_platform_x11
+     subdir('gallium/targets/dril')
