@@ -2,10 +2,11 @@
 
 Target source: `D:\gits_repos\mesa`
 
-- Base: Mesa `main`, commit `7fb148e3c7381f7d093cc7bff94ffdbe547a2fd7`
-  (`27.0.0-devel`, 2026-12-15). Any later main commits (including the
-  PCO-related commit after this one) are intentionally not part of this
-  pinned test base.
+- Base: Mesa `main`, commit `09b61e57cc0e96ab9c3f6edc624fd808c5eea9e9`
+  (`27.0.0-devel`). The patches were originally rebased against
+  `7fb148e3c7381f7d093cc7bff94ffdbe547a2fd7`; they also apply cleanly to this
+  newer head, including the `util/os_file` `os_realpath()` / `os_name_max()`
+  additions.
 - The folder is intended to be copied into `build-mesa\patches` as a separate
   patch set for the main/27 build.
 - This is the new sequence; stable 26.3.2 patches remain in

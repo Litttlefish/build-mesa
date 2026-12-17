@@ -9,7 +9,7 @@ on:
 
 env:
   # 按 https://github.com/mstorsjo/llvm-mingw/releases 的实际 tag 填
-  LLVM_MINGW_VERSION: "20261202"
+  LLVM_MINGW_VERSION: "20261215"
 
 jobs:
   zink-mingw:
