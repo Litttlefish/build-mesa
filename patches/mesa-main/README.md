@@ -2,11 +2,10 @@
 
 Target source: `D:\gits_repos\mesa`
 
-- Base: Mesa `main`, commit `09b61e57cc0e96ab9c3f6edc624fd808c5eea9e9`
+- Base: Mesa `main`, commit `50a5c87dc1d6f7ae03f978c3f2f8c6ba704822f8`
   (`27.0.0-devel`). The patches were originally rebased against
-  `7fb148e3c7381f7d093cc7bff94ffdbe547a2fd7`; they also apply cleanly to this
-  newer head, including the `util/os_file` `os_realpath()` / `os_name_max()`
-  additions.
+  `7fb148e3c7381f7d093cc7bff94ffdbe547a2fd7`; the full sequence was also
+  verified to apply cleanly to `09b61e57` and this newer head.
 - The folder is intended to be copied into `build-mesa\patches` as a separate
   patch set for the main/27 build.
 - This is the new sequence; stable 26.3.2 patches remain in
