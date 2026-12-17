@@ -116,7 +116,7 @@ call :apply patches\mesa-main\05-util-futex-timeout.patch || exit /b 1
 call :apply patches\mesa-main\06-zink-cache-key-build-id.patch || exit /b 1
 call :apply patches\mesa-main\07-zink-vblank-present.patch || exit /b 1
 @REM call :apply patches\mesa-main\08-util-thread-names.patch || exit /b 1
-call :apply patches\mesa-main\09-wgl-no-error-attribute.patch || exit /b 1
+@REM call :apply patches\mesa-main\09-wgl-no-error-attribute.patch || exit /b 1
 call :apply patches\mesa-main\10-win-thread-priorities.patch || exit /b 1
 call :apply patches\mesa-main\11-zink-disable-clientptr-windows.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
