@@ -153,7 +153,7 @@ if /i "%FLAVOR%"=="avx2" (
     -Dc_args="-march=x86-64-v3 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast" ^
     -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
 ) else (
   meson.exe setup ^
@@ -179,7 +179,7 @@ if /i "%FLAVOR%"=="avx2" (
     -Dc_args="-march=x86-64-v2 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
     -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
 )
 
