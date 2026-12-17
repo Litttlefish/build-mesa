@@ -13,12 +13,13 @@ Target source: `D:\gits_repos\mesa`
 
 ## Status
 
-The low/medium-complexity part has been rebased and the following sequence was
-verified to apply cleanly to a clean checkout of the above main commit:
+The whole sequence has been rebased and the following order was verified to
+apply cleanly to a clean checkout of the above main commit:
 
 - `00-gallium-static-build.patch`
 - `00-zink-static-build.patch`
 - `00-zink-swapchain-fix.patch`
+- `00-windows-shader-cache-db.patch`
 - `02-stw-no-error.patch`
 - `03-wgl-kopper-loader-info.patch`
 - `05-util-futex-timeout.patch`
@@ -29,6 +30,7 @@ verified to apply cleanly to a clean checkout of the above main commit:
 - `10-win-thread-priorities.patch`
 - `11-zink-disable-clientptr-windows.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
+- `experiment-zink-update-barriers-batch.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -42,11 +44,18 @@ The compatibility audit against the above main checkout is:
 - `5b40ac6`, `7f0a61`, `4accb548`, `8bda1e8`, `af202e`
 - The 26.3.2 official-glthread and vtn test patches
 
-### Still pending (high complexity)
+### Removed after testing
 
-- `windows-shader-cache-db.patch` (large Windows cache DB port; not yet rebased)
-- `experiment-zink-update-barriers-batch.patch`
-- `experiment-zink-function-barrier-batch.patch`
+- `experiment-zink-function-barrier-batch.patch` was tested and removed: it
+  causes a native crash in Minecraft 26.3 during texture upload
+  (`glTexSubImage2D` in `Render thread`). The update-barrier batch patch
+  remains enabled.
 
-The barrier batching patches must be rebased against the current main
-`zink_update_barriers()` and `zink_synchronization.cpp` code.
+### Rebase notes
+
+- The Windows shader cache DB patch only needed its `u_string.c` hunk adjusted
+  for main's new `strdup_wstr_utf8()` implementation; the rest applied with
+  line offsets.
+- The update-barriers batching patch was adapted to main's current
+  `zink_update_barriers()` structure. Its batching scope remains
+  function-internal.
