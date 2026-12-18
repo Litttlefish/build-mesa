@@ -211,7 +211,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin d7369fa1d4443297d2f856c06e48ba6c9fc9f33e || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin 8be58d950fd37d53c0809b639972d95176daa98a || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
