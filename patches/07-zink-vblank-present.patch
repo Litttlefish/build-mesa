@@ -1,8 +1,8 @@
 diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
-index 00c08f0..8bff335 100644
+index 25fddf4..240d1f5 100644
 --- a/src/egl/drivers/wgl/egl_wgl.c
 +++ b/src/egl/drivers/wgl/egl_wgl.c
-@@ -757,6 +757,18 @@ static EGLBoolean
+@@ -764,6 +764,18 @@ static EGLBoolean
  wgl_swap_interval(_EGLDisplay *disp, _EGLSurface *surf, EGLint interval)
  {
     struct wgl_egl_surface *wgl_surf = wgl_egl_surface(surf);
@@ -22,7 +22,7 @@ index 00c08f0..8bff335 100644
     return EGL_TRUE;
  }
 diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
-index 400590c..45338cc 100644
+index abfc7d5..884444d 100644
 --- a/src/gallium/drivers/zink/zink_context.c
 +++ b/src/gallium/drivers/zink/zink_context.c
 @@ -353,6 +353,14 @@ zink_set_context_param(struct pipe_context *pctx, enum pipe_context_param param,
@@ -41,10 +41,10 @@ index 400590c..45338cc 100644
        break;
     }
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 64cafb7..79a974d 100644
+index f3b67db..3f613e2 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -34,8 +34,33 @@ static void
+@@ -36,8 +36,33 @@ static void
  zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
  {
  #if DETECT_OS_WINDOWS
@@ -80,7 +80,7 @@ index 64cafb7..79a974d 100644
  #else
     assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
     if (interval == 0) {
-@@ -1295,6 +1320,25 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
+@@ -1364,6 +1389,25 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
     }
  }
  
@@ -107,7 +107,7 @@ index 64cafb7..79a974d 100644
  zink_kopper_query_buffer_age(struct pipe_context *pctx, struct pipe_resource *pres)
  {
 diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
-index 95fbcf9..d070a75 100644
+index 80a9861..97b7f7a 100644
 --- a/src/gallium/drivers/zink/zink_kopper.h
 +++ b/src/gallium/drivers/zink/zink_kopper.h
 @@ -191,6 +191,9 @@ bool
@@ -121,19 +121,29 @@ index 95fbcf9..d070a75 100644
  zink_kopper_query_buffer_age(struct pipe_context *pctx, struct pipe_resource *pres);
  void
 diff --git a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
-index 3d0e36c..b23189e 100644
+index 3aa1802..c4611e9 100644
 --- a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
 +++ b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
-@@ -48,7 +48,8 @@ static const char *stw_extension_string =
+@@ -50,7 +50,8 @@ static const char stw_extension_string_no_error[] =
     "WGL_EXT_create_context_es_profile "
     "WGL_EXT_create_context_es2_profile "
     "WGL_EXT_extensions_string "
 -   "WGL_EXT_swap_control";
-+   "WGL_EXT_swap_control"
++   "WGL_EXT_swap_control "
++   "WGL_EXT_swap_control_tear";
+ 
+ static const char stw_extension_string[] =
+    "WGL_ARB_create_context "
+@@ -66,7 +67,8 @@ static const char stw_extension_string[] =
+    "WGL_EXT_create_context_es_profile "
+    "WGL_EXT_create_context_es2_profile "
+    "WGL_EXT_extensions_string "
+-   "WGL_EXT_swap_control";
++   "WGL_EXT_swap_control "
 +   "WGL_EXT_swap_control_tear";
  
  
- WINGDIAPI const char * APIENTRY
+ static const char *
 diff --git a/src/gallium/frontends/wgl/stw_ext_swapinterval.c b/src/gallium/frontends/wgl/stw_ext_swapinterval.c
 index 87a620a..e431540 100644
 --- a/src/gallium/frontends/wgl/stw_ext_swapinterval.c
@@ -196,10 +206,10 @@ index 87a620a..e431540 100644
     return true;
  }
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index 79f4705..56e5a54 100644
+index 0f42bf3..058165b 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
-@@ -29,6 +29,7 @@
+@@ -30,6 +30,7 @@
  
  #include <windows.h>
  
@@ -207,7 +217,7 @@ index 79f4705..56e5a54 100644
  #include "pipe/p_screen.h"
  #include "pipe/p_state.h"
  #include "util/u_memory.h"
-@@ -758,7 +759,28 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+@@ -780,7 +781,28 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
     }
  
     int interval = fb->swap_interval == -1 ? stw_dev->swap_interval : fb->swap_interval;

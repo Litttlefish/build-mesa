@@ -20,13 +20,12 @@ apply cleanly to a clean checkout of the above main commit:
 - `00-zink-static-build.patch`
 - `00-zink-swapchain-fix.patch`
 - `00-windows-shader-cache-db.patch`
-- `02-stw-no-error.patch`
+- `02-wgl-no-error.patch`
 - `03-wgl-kopper-loader-info.patch`
 - `05-util-futex-timeout.patch`
 - `06-zink-cache-key-build-id.patch`
 - `07-zink-vblank-present.patch`
 - `08-util-thread-names.patch`
-- `09-wgl-no-error-attribute.patch`
 - `10-win-thread-priorities.patch`
 - `11-zink-disable-clientptr-windows.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
@@ -49,7 +48,17 @@ The compatibility audit against the above main checkout is:
 - `experiment-zink-function-barrier-batch.patch` was tested and removed: it
   causes a native crash in Minecraft 26.3 during texture upload
   (`glTexSubImage2D` in `Render thread`). The update-barrier batch patch
-  remains enabled.
+  is currently disabled after bisection.
+
+### No-error merge
+
+- `02-wgl-no-error.patch` replaces the former `02-stw-no-error.patch` and
+  `09-wgl-no-error-attribute.patch`.
+- Both the global `MESA_NO_ERROR` / `mesa_no_error` context opt-in and the
+  WGL/EGL `WGL_ARB_create_context_no_error` extension advertisement and
+  attribute handling now use the same `stw_no_error_enabled()` gate.
+  With `MESA_NO_ERROR=0`, the WGL extension is not advertised and the
+  attribute does not enable a no-error context.
 
 ### Rebase notes
 

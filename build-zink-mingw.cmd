@@ -111,14 +111,13 @@ call :apply patches\zink-static-build.patch       || exit /b 1
 call :apply patches\zink-swapchain-fix.patch      || exit /b 1
 call :apply patches\windows-shader-cache-db.patch || exit /b 1
 call :apply patches\01-glthread-wgl.patch || exit /b 1
-call :apply patches\02-stw-no-error.patch || exit /b 1
+call :apply patches\02-wgl-no-error.patch || exit /b 1
 call :apply patches\03-wgl-kopper-loader-info.patch || exit /b 1
 call :apply patches\04-util-barrier-serial.patch || exit /b 1
 call :apply patches\05-util-futex-timeout.patch || exit /b 1
 call :apply patches\06-zink-cache-key-build-id.patch || exit /b 1
 call :apply patches\07-zink-vblank-present.patch || exit /b 1
 call :apply patches\08-util-thread-names.patch || exit /b 1
-call :apply patches\09-wgl-no-error-attribute.patch || exit /b 1
 call :apply patches\10-win-thread-priorities.patch || exit /b 1
 call :apply patches\11-zink-disable-clientptr-windows.patch || exit /b 1
 call :apply patches\13-zink-avoid-texel-buffer-sso.patch || exit /b 1

@@ -7,10 +7,9 @@ queue tuning.
 ## Important
 
 Do not apply this directory on top of a tree that already has
-`01-glthread-wgl.patch`, `02-stw-no-error.patch`, or
-`09-wgl-no-error-attribute.patch` applied. The upstream glthread patches replace
-the first one, and `05-wgl-no-error.patch` /
-`06-wgl-no-error-attribute.patch` are rebased versions of the latter two so
+`01-glthread-wgl.patch` or `02-wgl-no-error.patch` applied. The upstream glthread
+patches replace the first one, and `05-wgl-no-error.patch` /
+`06-wgl-no-error-attribute.patch` are split versions of the latter so
 that they do not depend on the old `01` file context.
 
 Also, `5b40ac6` (`wgl: don't wait for the gpu on zink swaps`) is already present
@@ -27,8 +26,7 @@ Start from clean Mesa 26.3.2 and apply:
    - `windows-shader-cache-db.patch`
 2. The formal patch series, but skip:
    - `01-glthread-wgl.patch`
-   - `02-stw-no-error.patch`
-   - `09-wgl-no-error-attribute.patch`
+   - `02-wgl-no-error.patch`
 3. This directory in order:
    - `01-u-driconf-glthread.patch`
    - `02-wgl-parse-driver-driconf.patch`

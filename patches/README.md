@@ -1,6 +1,6 @@
 # Mesa Windows (zink) 补丁系列
 
-面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **12 个补丁**（`01`–`11` 与 `13`；`12` 是历史 workaround，留在 `mesa-debug/` 作记录），依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
+面向 `build-mesa` 这类 Windows 静态 zink 构建。本系列是 **11 个补丁**（`01`–`11` 与 `13`，其中原 `02`/`09` 合并为 `02-wgl-no-error.patch`；`12` 是历史 workaround，留在 `mesa-debug/` 作记录），依赖 `build-mesa/patches/` 里的 4 个前置补丁（按构建脚本顺序）：
 
 ```
 gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.patch → windows-shader-cache-db.patch
@@ -9,7 +9,6 @@ gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.pa
 依赖关系（实测）：
 
 - `01 → 02`：`02` 复用 `01` 引入的 `util/u_debug.h`；
-- `01 + 02 → 09`：`09` 改的 `stw_context.c` 区域来自 `02`；
 - `03 → 07`：`07` 依赖 `03` 填的 `initial_swap_interval`（否则是栈垃圾）；
 - `04`、`05`、`06`、`08`、`10`、`11`、`13` 独立；`06` 只在 `ENABLE_SHADER_CACHE`（即 `windows-shader-cache-db` + `-Dshader-cache=enabled`）下有意义；
 - `07` 与 `01` 没有强制顺序（改同一个文件的不同区域），实测单独应用也成功。
@@ -17,20 +16,19 @@ gallium-static-build.patch → zink-static-build.patch → zink-swapchain-fix.pa
 ```bat
 cd mesa-26.3.x
 git -C . apply -p1 <path>\01-glthread-wgl.patch
-git -C . apply -p1 <path>\02-stw-no-error.patch
+git -C . apply -p1 <path>\02-wgl-no-error.patch
 git -C . apply -p1 <path>\03-wgl-kopper-loader-info.patch
 git -C . apply -p1 <path>\04-util-barrier-serial.patch
 git -C . apply -p1 <path>\05-util-futex-timeout.patch
 git -C . apply -p1 <path>\06-zink-cache-key-build-id.patch
 git -C . apply -p1 <path>\07-zink-vblank-present.patch
 git -C . apply -p1 <path>\08-util-thread-names.patch
-git -C . apply -p1 <path>\09-wgl-no-error-attribute.patch
 git -C . apply -p1 <path>\10-win-thread-priorities.patch
 git -C . apply -p1 <path>\11-zink-disable-clientptr-windows.patch
 git -C . apply -p1 <path>\13-zink-avoid-texel-buffer-sso.patch
 ```
 
-`02` 单独应用会失败（`stw_context.c` 上下文不匹配）；如果只需要 `no_error`、不需要 glthread，可自行在 02 基础上补上 `util/u_debug.h` 的 include 单独使用。
+`02-wgl-no-error.patch` 依赖 `01`（`stw_context.c` 的 include 与上下文）；它合并了原 `02`/`09`，WGL/EGL no-error 扩展的 advertise 与 attribute 处理也统一受 `stw_no_error_enabled()` 控制。
 
 > 早期的 `03-uqueue-fence-fastpath.patch` 已撤回：Windows 在 `min-windows-version >= 8` 时走 FUTEX fence，其 `_util_queue_fence_wait` 本来就有原子快路径；原补丁改的是 `UTIL_QUEUE_FENCE_STANDARD` 分支，在本构建里是死代码。
 
@@ -60,17 +58,24 @@ git -C . apply -p1 <path>\13-zink-avoid-texel-buffer-sso.patch
 
 ---
 
-## 02-stw-no-error.patch
+## 02-wgl-no-error.patch
 
-**改的文件**：`stw_context.c`
+**改的文件**：`stw_device.c`、`stw_device.h`、`stw_context.c`、`stw_ext_context.c`、`stw_ext_extensionsstring.c`、`egl_wgl.c`（依赖 `01`）
 
-把 `GL_KHR_no_error` 接到 WGL 前端，与 DRI 前端行为一致：
+把 `GL_KHR_no_error` 接到 WGL 前端，并合并原来的 WGL/EGL no-error 属性支持：
 
 ```c
-if (debug_get_bool_option("MESA_NO_ERROR", false) ||
-    driQueryOptionb(&stw_dev->option_cache, "mesa_no_error"))
-   attribs.flags |= ST_CONTEXT_FLAG_NO_ERROR;
+bool stw_no_error_enabled(void)
+{
+   return debug_get_bool_option("MESA_NO_ERROR", false) ||
+          (stw_dev &&
+           driQueryOptionb(&stw_dev->option_cache, "mesa_no_error"));
+}
 ```
+
+- `stw_no_error_enabled()` 是唯一开关，统一控制 context 的 `ST_CONTEXT_FLAG_NO_ERROR`、WGL/EGL 扩展字符串和 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB` 属性处理；
+- `MESA_NO_ERROR=0` 时不 advertise `WGL_ARB_create_context_no_error` / `EGL_KHR_create_context_no_error`，WGL 属性也不会启用 no-error；
+- 只有同时满足环境变量或 driconf 才进入 no-error 路径。
 
 **默认不影响任何行为**，只有显式开启才生效：
 
@@ -151,7 +156,7 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 把 Windows 上硬编码的 `VK_PRESENT_MODE_IMMEDIATE_KHR` 换成跟随应用的 present mode，并关掉 zink 路径上基于 `Sleep()` 的假 vsync：
 
 1. 新增 `PIPE_CONTEXT_PARAM_SWAP_INTERVAL`；`wglSwapIntervalEXT()` 除记录 `stw_dev->swap_interval` 外，经当前上下文的 `pipe_context::set_context_param` 把值转发给驱动；
-2. zink 侧 `zink_kopper_set_swap_interval_all()` 遍历 `screen->dts`，对每个 displaytarget 重算 present mode；已有交换链由 `zink_kopper_present()` 末尾的 `present_mode != scci.presentMode` 检查自动重建；
+2. zink 侧 `zink_kopper_set_swap_interval_all()` 遍历 `screen->dts`，对每个 displaytarget 重算 present mode；已有交换链由 `zink_kopper_present()` 末尾的 `present_mode != scci.presentMode` 检查自动重建。`zink-swapchain-fix.patch` 额外保护：Win32 窗口最小化导致 `currentExtent` 为 0×0 时跳过该次重建、保留旧 swapchain，恢复后下一次 present 再应用；同时把 `wglpbuffer` 隐藏窗口加入 dummy 判定；
 3. Windows 的映射与其它平台一致：`interval == 0` → IMMEDIATE（不可用则 MAILBOX，再退 FIFO）；`interval > 0` → FIFO；**`interval == -1`（adaptive vsync，`WGL_EXT_swap_control_tear`）→ `FIFO_RELAXED`**（不可用则 IMMEDIATE），并在扩展字符串里 advertise `WGL_EXT_swap_control_tear`；
 4. `stw_framebuffer_swap_locked()` 对 zink 不再调用 `wait_swap_interval()`，而是在 swap 时把有效 interval 转发给驱动（缓存上次值，只有变化才调用）。这一条同时覆盖 EGL：`eglSwapInterval()` 只把值存到 drawable，swap 时才能拿到 pipe；
 5. `egl_wgl.c` 的 `wgl_swap_interval()` 接受 `-1`（adaptive），并把 `-1` 同时写进全局 `stw_dev->swap_interval`，避免与 `stw_framebuffer::swap_interval == -1` 的“沿用全局”哨兵冲突；
@@ -177,18 +182,12 @@ zink 的磁盘缓存 key 只在 `#if HAVE_BUILD_ID` 时哈希驱动 build id，�
 
 ---
 
-## 09-wgl-no-error-attribute.patch
+## 09-wgl-no-error-attribute.patch（已合并）
 
-**改的文件**：`stw_context.c`、`stw_context.h`、`stw_ext_context.c`、`stw_ext_extensionsstring.c`、`egl_wgl.c`（依赖 `01`/`02`）
-
-把 `GL_KHR_no_error` 的 **WGL/EGL 属性通道**补上，与 `MESA_NO_ERROR` 环境变量并存：
-
-1. `stw_ext_context.c` 解析 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB`（`wglext.h:76`，`0x31B3`）；
-2. `stw_create_context_attribs()` 增加 `BOOL no_error` 参数（用 `BOOL` 而不是 `bool`：MSVC 的 C 模式下这个头文件里没有 `<stdbool.h>`，`bool` 会直接报 C2081），`02` 的判定变成 `no_error || MESA_NO_ERROR || mesa_no_error`；三个调用点全部更新：`stw_context.c`（DrvCreateContext）、`stw_ext_context.c`（wglCreateContextAttribsARB）、`egl_wgl.c`（EGL 的 WGL 驱动，传 `_EGLContext::NoError`，对应 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`）；
-3. 扩展字符串 advertise `WGL_ARB_create_context_no_error`，GLFW 的 `GLFW_CONTEXT_NO_ERROR` 之类才能走到这条路径；
-4. EGL 侧 advertise `EGL_KHR_create_context_no_error`（`egl_wgl.c` 的 `wgl_initialize_impl()`），否则应用按规范查不到扩展就不会传 `EGL_CONTEXT_OPENGL_NO_ERROR_KHR`。
-
-Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，属另一件事。
+原 `09` 已并入 `02-wgl-no-error.patch`，不再单独应用。`WGL_ARB_create_context_no_error`
+的 advertise 与 `WGL_CONTEXT_OPENGL_NO_ERROR_ARB` 处理现在只在
+`stw_no_error_enabled()` 为真时生效；`MESA_NO_ERROR=0` 时扩展不 advertise，
+该属性也不会启用 no-error context。
 
 ---
 
@@ -235,7 +234,7 @@ Windows 上 EGL 的 robustness（`EGL_EXT_create_context_robustness`）仍缺，
 
 | 项目 | 方法 |
 |---|---|
-| 全部补丁可应用 | 按上面的 16 个（4 前置 + 11 + 13）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
+| 全部补丁可应用 | 按上面的 15 个（4 前置 + 11 个补丁）顺序 `git apply --check`；本系列已在 26.3.2 全流水线验证 |
 | glthread 是否生效 | 对比 `MESA_GLTHREAD=0/1` 的 1% low 与平均帧；或看进程里是否有 `gl0` 线程 |
 | 线程名 | `gl0` / `gdrv0` / `zfq0`（以及加载后的 `zcfq0`~`zcfq3`、`zcq0`） |
 | no_error 是否有收益 | 同一场景 `MESA_NO_ERROR=1` 对比 CPU 占用；出现任何渲染异常先关掉再排查 |

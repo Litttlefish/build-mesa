@@ -110,17 +110,16 @@ call :apply patches\mesa-main\00-gallium-static-build.patch    || exit /b 1
 call :apply patches\mesa-main\00-zink-static-build.patch       || exit /b 1
 call :apply patches\mesa-main\00-zink-swapchain-fix.patch      || exit /b 1
 call :apply patches\mesa-main\00-windows-shader-cache-db.patch      || exit /b 1
-call :apply patches\mesa-main\02-stw-no-error.patch || exit /b 1
+call :apply patches\mesa-main\02-wgl-no-error.patch || exit /b 1
 call :apply patches\mesa-main\03-wgl-kopper-loader-info.patch || exit /b 1
 call :apply patches\mesa-main\05-util-futex-timeout.patch || exit /b 1
 call :apply patches\mesa-main\06-zink-cache-key-build-id.patch || exit /b 1
 call :apply patches\mesa-main\07-zink-vblank-present.patch || exit /b 1
 call :apply patches\mesa-main\08-util-thread-names.patch || exit /b 1
-call :apply patches\mesa-main\09-wgl-no-error-attribute.patch || exit /b 1
 call :apply patches\mesa-main\10-win-thread-priorities.patch || exit /b 1
 call :apply patches\mesa-main\11-zink-disable-clientptr-windows.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
-@REM call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
+call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul

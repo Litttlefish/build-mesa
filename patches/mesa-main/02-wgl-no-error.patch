@@ -1,0 +1,127 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index a7acb7c..82a6307 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -274,6 +274,7 @@ wgl_initialize_impl(struct _egl_display *disp, HDC hdc)
+       disp->Extensions.KHR_gl_colorspace = EGL_TRUE;
+ 
+    disp->Extensions.KHR_create_context = EGL_TRUE;
++   disp->Extensions.KHR_create_context_no_error = stw_no_error_enabled();
+ 
+    disp->Extensions.KHR_image_base = EGL_TRUE;
+    disp->Extensions.KHR_gl_renderbuffer_image = EGL_TRUE;
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index ecd2fb5..0b0db09 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -227,6 +227,13 @@ stw_create_context_attribs(HDC hdc, INT iLayerPlane, struct stw_context *shareCt
+    if (resetStrategy != WGL_NO_RESET_NOTIFICATION_ARB)
+       attribs.context_flags |= PIPE_CONTEXT_LOSE_CONTEXT_ON_RESET;
+ 
++   /* GL_KHR_no_error, opt-in the same way as the DRI frontend does it
++    * (MESA_NO_ERROR or the mesa_no_error driconf option).  This skips the
++    * per-call error checks in Mesa, which is worth a few percent in
++    * CPU-bound applications that never look at glGetError. */
++   if (stw_no_error_enabled())
++      attribs.flags |= ST_CONTEXT_FLAG_NO_ERROR;
++
+    switch (profileMask) {
+    case WGL_CONTEXT_CORE_PROFILE_BIT_ARB:
+       /* There are no profiles before OpenGL 3.2.  The
+diff --git a/src/gallium/frontends/wgl/stw_device.c b/src/gallium/frontends/wgl/stw_device.c
+index dae1f8d..e55ac5b 100644
+--- a/src/gallium/frontends/wgl/stw_device.c
++++ b/src/gallium/frontends/wgl/stw_device.c
+@@ -222,6 +222,14 @@ stw_get_device(void)
+    return stw_dev;
+ }
+ 
++bool
++stw_no_error_enabled(void)
++{
++   return debug_get_bool_option("MESA_NO_ERROR", false) ||
++          (stw_dev &&
++           driQueryOptionb(&stw_dev->option_cache, "mesa_no_error"));
++}
++
+ bool
+ stw_init_thread(void)
+ {
+diff --git a/src/gallium/frontends/wgl/stw_device.h b/src/gallium/frontends/wgl/stw_device.h
+index 655a3c1..cdb35b5 100644
+--- a/src/gallium/frontends/wgl/stw_device.h
++++ b/src/gallium/frontends/wgl/stw_device.h
+@@ -103,6 +103,9 @@ stw_init_screen(HDC hdc);
+ struct stw_device *
+ stw_get_device(void);
+ 
++bool
++stw_no_error_enabled(void);
++
+ char *
+ stw_get_config_xml(void);
+ 
+diff --git a/src/gallium/frontends/wgl/stw_ext_context.c b/src/gallium/frontends/wgl/stw_ext_context.c
+index d646acd..c17e3c3 100644
+--- a/src/gallium/frontends/wgl/stw_ext_context.c
++++ b/src/gallium/frontends/wgl/stw_ext_context.c
+@@ -113,6 +113,13 @@ stw_wglCreateContextAttribsARB(HDC hDC, HGLRC hShareContext, const int *attribLi
+          case WGL_CONTEXT_RESET_NOTIFICATION_STRATEGY_ARB:
+             resetStrategy = attribList[++i];
+             break;
++         case WGL_CONTEXT_OPENGL_NO_ERROR_ARB:
++            if (!stw_no_error_enabled()) {
++               SetLastError(ERROR_INVALID_PARAMETER);
++               return 0;
++            }
++            ++i;
++            break;
+          case 0:
+             /* end of list */
+             done = true;
+diff --git a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+index d186810..2a9f727 100644
+--- a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
++++ b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
+@@ -40,6 +40,24 @@
+    "WGL_ARB_framebuffer_sRGB " \
+    "WGL_EXT_framebuffer_sRGB "
+ 
++static const char stw_extension_string_no_error[] =
++   STW_SRGB_EXTENSIONS
++   "WGL_ARB_create_context "
++   "WGL_ARB_create_context_no_error "
++   "WGL_ARB_create_context_profile "
++   "WGL_ARB_create_context_robustness "
++   "WGL_ARB_extensions_string "
++   "WGL_ARB_make_current_read "
++   "WGL_ARB_multisample "
++   "WGL_ARB_pbuffer "
++   "WGL_ARB_pixel_format "
++   "WGL_ARB_pixel_format_float "
++   "WGL_ARB_render_texture "
++   "WGL_EXT_create_context_es_profile "
++   "WGL_EXT_create_context_es2_profile "
++   "WGL_EXT_extensions_string "
++   "WGL_EXT_swap_control";
++
+ static const char stw_extension_string[] =
+    STW_SRGB_EXTENSIONS
+    "WGL_ARB_create_context "
+@@ -61,11 +79,14 @@ static const char stw_extension_string[] =
+ static const char *
+ stw_get_extensions_string(void)
+ {
++   const char *extensions = stw_no_error_enabled() ?
++      stw_extension_string_no_error : stw_extension_string;
++
+    if (stw_dev && stw_dev->has_srgb) {
+-      return stw_extension_string;
++      return extensions;
+    }
+ 
+-   return stw_extension_string + sizeof(STW_SRGB_EXTENSIONS) - 1;
++   return extensions + sizeof(STW_SRGB_EXTENSIONS) - 1;
+ }
+ 
+ 
