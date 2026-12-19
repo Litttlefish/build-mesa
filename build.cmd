@@ -318,8 +318,8 @@ meson.exe setup ^
   -Doptimization=3 ^
   -Db_ndebug=true ^
   -Db_vscrt=md ^
-  -Dc_args="-wd4189 -wd4319 /Gy /Gw /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1" ^
-  -Dcpp_args="/Gy /Gw /GL /Ob3 /Zc:__cplusplus /std:c++23 /EHs-c- -D_CRT_DECLARE_NONSTDC_NAMES=1" ^
+  -Dc_args="-wd4189 -wd4319 /Gy /Gw /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1 /fp:fast" ^
+  -Dcpp_args="/Gy /Gw /GL /Ob3 /Zc:__cplusplus /std:c++23 -D_CRT_DECLARE_NONSTDC_NAMES=1 /fp:fast" ^
   -Dllvm=disabled ^
   -Dplatforms=windows ^
   -Dvideo-codecs= ^
@@ -348,8 +348,8 @@ if "%avx2%" equ "1" (
     -Doptimization=3 ^
     -Db_ndebug=true ^
     -Db_vscrt=md ^
-    -Dc_args="-wd4189 -wd4319 /Gy /Gw /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2" ^
-    -Dcpp_args="/Gy /Gw /GL /Ob3 /Zc:__cplusplus /std:c++23 /EHsc -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2" ^
+    -Dc_args="-wd4189 -wd4319 /Gy /Gw /GL /Ob3 /std:clatest /Zc:inline /Zc:__STDC__ -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2 /fp:fast" ^
+    -Dcpp_args="/Gy /Gw /GL /Ob3 /Zc:__cplusplus /std:c++23 -D_CRT_DECLARE_NONSTDC_NAMES=1 /arch:AVX2 /fp:fast" ^
     -Dllvm=disabled ^
     -Dplatforms=windows ^
     -Dvideo-codecs= ^
