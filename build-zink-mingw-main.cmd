@@ -149,10 +149,10 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dzstd=enabled ^
-    -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
-    -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
-    -Dc_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dc_args="-march=x86-64-v3 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
+    -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
 ) else (
   meson.exe setup ^
@@ -175,10 +175,10 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dzstd=enabled ^
-    -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fms-extensions" ^
-    -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -fms-extensions" ^
-    -Dc_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dc_args="-march=x86-64-v2 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fms-extensions" ^
+    -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -fms-extensions" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
 )
 
