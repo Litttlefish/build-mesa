@@ -149,8 +149,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dzstd=enabled ^
-    -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast" ^
-    -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast" ^
+    -Dc_args="-march=x86-64-v3 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
+    -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
     -Dc_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dcpp_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
@@ -175,8 +175,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dgles2=disabled ^
     -Dshader-cache=enabled ^
     -Dzstd=enabled ^
-    -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer" ^
-    -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti" ^
+    -Dc_args="-march=x86-64-v2 -std=c23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fms-extensions" ^
+    -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto=thin -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -fms-extensions" ^
     -Dc_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dcpp_link_args="-flto=thin -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
     -Dmin-windows-version=8 || exit /b 1
@@ -211,7 +211,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin b5fa528e7454ef627760bf24ade1743848e88271 || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin dc1a03e1ecae9e3cf1504e83f610166a5dd0d0f4 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
