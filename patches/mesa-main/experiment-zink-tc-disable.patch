@@ -1,0 +1,17 @@
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index 9ee68fe..9bcafe3 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -6582,7 +6582,11 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
+    if (is_compute_only || zink_debug & ZINK_DEBUG_NOREORDER)
+       ctx->no_reorder++;
+ 
+-   if (!(flags & PIPE_CONTEXT_PREFER_THREADED) || flags & PIPE_CONTEXT_COMPUTE_ONLY) {
++   /* A/B diagnostic: ZINK_TC_DISABLE=1 skips u_threaded_context while
++    * keeping zink's own threaded submit (GALLIUM_THREAD=0 disables both).
++    * Default off preserves upstream behavior. */
++   if (!(flags & PIPE_CONTEXT_PREFER_THREADED) || flags & PIPE_CONTEXT_COMPUTE_ONLY ||
++       debug_get_bool_option("ZINK_TC_DISABLE", false)) {
+       return &ctx->base;
+    }
+ 
