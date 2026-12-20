@@ -66,10 +66,12 @@ The compatibility audit against the above main checkout is:
   `VK_EXT_map_memory_placed` path, but on Windows supports the
   driver-selected-address form of `map_client_pointer` through a normal
   `vkMapMemory` of host-visible VRAM.
-- It is enabled only when Zink detects a resizable BAR and a visible VRAM heap.
-  `PIPE_USAGE_STREAM` client-pointer resources are allowed to use that visible
-  VRAM even when it is not coherent. Explicit `glAddClientPointerRangeMESA`
-  address ranges are not supported by this Windows path.
+- It is disabled by default. Set `ZINK_WINDOWS_CLIENTPTR=1` to enable it for
+  testing; it also requires Zink to detect a resizable BAR and a visible VRAM
+  heap. `PIPE_USAGE_STREAM` client-pointer resources are allowed to use that
+  visible VRAM even when it is not coherent. Explicit
+  `glAddClientPointerRangeMESA` address ranges are not supported by this
+  Windows path.
 
 ### Rebase notes
 

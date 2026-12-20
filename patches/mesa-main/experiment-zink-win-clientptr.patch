@@ -124,10 +124,10 @@ index fa5410b..60d3cf9 100644
  
     bo->u.real.clientptr_heap = NULL;
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
-index 2d8f15f..f34e59e 100644
+index 2d8f15f..596fb10 100644
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
-@@ -1690,11 +1690,16 @@ create_buffer(struct zink_screen *screen, struct zink_resource_object *obj,
+@@ -1690,11 +1690,20 @@ create_buffer(struct zink_screen *screen, struct zink_resource_object *obj,
  
     if (templ->usage == PIPE_USAGE_STAGING)
        alloc_info->flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
@@ -137,8 +137,12 @@ index 2d8f15f..f34e59e 100644
 +      /* uploads are read on every draw, so keep them in VRAM unless the buffer is huge.
 +       * Client-pointer buffers need a CPU-visible mapping, including when the
 +       * visible VRAM is not reported as coherent. */
-+      bool use_visible_vram = screen->vis_vram_coherent ||
-+                              (templ->clientptr_heap && screen->resizable_bar);
++      bool use_visible_vram = screen->vis_vram_coherent;
++#if DETECT_OS_WINDOWS
++      use_visible_vram = use_visible_vram ||
++                         (templ->clientptr_heap && screen->resizable_bar &&
++                          debug_get_bool_option("ZINK_WINDOWS_CLIENTPTR", false));
++#endif
        alloc_info->flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
 -                          (screen->vis_vram_coherent && templ->width0 <= ZINK_STREAM_VRAM_MAX_SIZE ?
 +                          (use_visible_vram && templ->width0 <= ZINK_STREAM_VRAM_MAX_SIZE ?
@@ -148,10 +152,10 @@ index 2d8f15f..f34e59e 100644
        alloc_info->flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
     else
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index 27ed1c9..0b18d7f 100644
+index 27ed1c9..54e8748 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
-@@ -1348,9 +1348,17 @@ zink_init_screen_caps(struct zink_screen *screen)
+@@ -1348,9 +1348,18 @@ zink_init_screen_caps(struct zink_screen *screen)
     }
  
     caps->map_client_pointer =
@@ -159,6 +163,7 @@ index 27ed1c9..0b18d7f 100644
 +      /* On Windows, use a normal host-visible mapping and let the driver
 +       * choose the address. This works with BAR/ReBAR-backed VRAM without
 +       * VK_EXT_map_memory_placed. */
++      debug_get_bool_option("ZINK_WINDOWS_CLIENTPTR", false) &&
 +      screen->resizable_bar &&
 +      screen->heap_count[ZINK_HEAP_DEVICE_LOCAL_VISIBLE] > 0;
 +#else
