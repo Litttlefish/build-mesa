@@ -27,8 +27,6 @@ apply cleanly to a clean checkout of the above main commit:
 - `07-zink-vblank-present.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
-- `experiment-zink-win-clientptr.patch` (experimental; replaces
-  `11-zink-disable-clientptr-windows.patch` while testing)
 - `13-zink-avoid-texel-buffer-sso.patch`
 - `experiment-zink-update-barriers-batch.patch`
 
@@ -49,6 +47,10 @@ The compatibility audit against the above main checkout is:
 - `experiment-zink-function-barrier-batch.patch` was tested and removed: it
   causes a native crash in Minecraft 26.3 during texture upload
   (`glTexSubImage2D` in `Render thread`).
+- The Windows client-pointer experiment (`experiment-zink-win-clientptr.patch`)
+  and `11-zink-disable-clientptr-windows.patch` were removed after testing
+  showed no observable difference. The upstream Windows path is left
+  unchanged.
 
 ### No-error merge
 
@@ -59,19 +61,6 @@ The compatibility audit against the above main checkout is:
   attribute handling now use the same `stw_no_error_enabled()` gate.
   With `MESA_NO_ERROR=0`, the WGL extension is not advertised and the
   attribute does not enable a no-error context.
-
-### Experimental Windows client pointer
-
-- `experiment-zink-win-clientptr.patch` keeps the existing Linux
-  `VK_EXT_map_memory_placed` path, but on Windows supports the
-  driver-selected-address form of `map_client_pointer` through a normal
-  `vkMapMemory` of host-visible VRAM.
-- It is disabled by default. Set `ZINK_WINDOWS_CLIENTPTR=1` to enable it for
-  testing; it also requires Zink to detect a resizable BAR and a visible VRAM
-  heap. `PIPE_USAGE_STREAM` client-pointer resources are allowed to use that
-  visible VRAM even when it is not coherent. Explicit
-  `glAddClientPointerRangeMESA` address ranges are not supported by this
-  Windows path.
 
 ### Rebase notes
 
