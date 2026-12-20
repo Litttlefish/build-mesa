@@ -1,0 +1,72 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index e96ac2d..f3d57b1 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -25,6 +25,7 @@
+ #include "util/detect_os.h"
+ 
+ #include <stdlib.h>
++#include <string.h>
+ 
+ #include "zink_context.h"
+ #include "zink_screen.h"
+@@ -32,9 +33,59 @@
+ #include "zink_resource.h"
+ #include "zink_kopper.h"
+ 
++static bool
++zink_kopper_supports_present_mode(const struct kopper_displaytarget *cdt,
++                                  VkPresentModeKHR mode)
++{
++#ifdef VK_KHR_present_mode_fifo_latest_ready
++   if (mode == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR)
++      return cdt->fifo_latest_ready;
++#endif
++   return mode <= VK_PRESENT_MODE_FIFO_RELAXED_KHR &&
++          (cdt->present_modes & BITFIELD_BIT(mode));
++}
++
++static bool
++zink_kopper_override_present_mode(struct kopper_displaytarget *cdt)
++{
++   const char *env = getenv("MESA_VK_WSI_PRESENT_MODE");
++   VkPresentModeKHR mode;
++
++   if (!env)
++      return false;
++
++   if (!strcmp(env, "fifo"))
++      mode = VK_PRESENT_MODE_FIFO_KHR;
++   else if (!strcmp(env, "relaxed"))
++      mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
++   else if (!strcmp(env, "mailbox"))
++      mode = VK_PRESENT_MODE_MAILBOX_KHR;
++   else if (!strcmp(env, "immediate"))
++      mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++#ifdef VK_KHR_present_mode_fifo_latest_ready
++   else if (!strcmp(env, "fifo_latest_ready"))
++      mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
++#endif
++   else {
++      mesa_loge("Invalid MESA_VK_WSI_PRESENT_MODE value!");
++      return false;
++   }
++
++   if (!zink_kopper_supports_present_mode(cdt, mode)) {
++      mesa_loge("Unsupported MESA_VK_WSI_PRESENT_MODE value!");
++      return false;
++   }
++
++   cdt->present_mode = mode;
++   return true;
++}
++
+ static void
+ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
+ {
++   if (zink_kopper_override_present_mode(cdt))
++      return;
++
+ #if DETECT_OS_WINDOWS
+     /* Honor the application's swap interval.  This used to be a hardcoded
+      * IMMEDIATE ("not hooked up yet"), which ignored wglSwapIntervalEXT

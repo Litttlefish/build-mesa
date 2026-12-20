@@ -1,0 +1,93 @@
+diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
+index cc457bf..f12f9ce 100644
+--- a/src/gallium/drivers/zink/zink_device_info.py
++++ b/src/gallium/drivers/zink/zink_device_info.py
+@@ -89,6 +89,7 @@ EXTENSIONS = [
+               alias="maint11",
+               features=True),
+     Extension("VK_KHR_unified_image_layouts", alias="unified_layouts", features=True),
++    Extension("VK_EXT_present_mode_fifo_latest_ready"),
+     Extension("VK_EXT_vertex_address_binding_unrestricted", alias="vabu", features=True),
+     Extension("VK_KHR_external_memory"),
+     Extension("VK_KHR_external_memory_fd"),
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index ed797eb..e96ac2d 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -50,18 +50,23 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+           cdt->present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+        else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
+           cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++       else if (cdt->fifo_latest_ready)
++          cdt->present_mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
+        else
+           cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+     } else if (interval == 0) {
+        if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
+           cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++       else if (cdt->fifo_latest_ready)
++          cdt->present_mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
+        else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_MAILBOX_KHR))
+           cdt->present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+        else
+           cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+     } else {
+        /* FIFO is mandatory, and it is what "vsync on" means. */
+-       cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
++       cdt->present_mode = cdt->fifo_latest_ready ?
++                           VK_PRESENT_MODE_FIFO_LATEST_READY_KHR : VK_PRESENT_MODE_FIFO_KHR;
+     }
+ #else
+    assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
+@@ -78,12 +83,20 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+       if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR) &&
+           cdt->type != KOPPER_WAYLAND)
+          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
+-      else
++      else if (cdt->fifo_latest_ready)
++         cdt->present_mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
++      else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_MAILBOX_KHR))
+          cdt->present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
++      else
++         cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+    } else if (interval > 0) {
+-      cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
++      cdt->present_mode = cdt->fifo_latest_ready ?
++                          VK_PRESENT_MODE_FIFO_LATEST_READY_KHR : VK_PRESENT_MODE_FIFO_KHR;
+    }
+-   assert(cdt->present_modes & BITFIELD_BIT(cdt->present_mode));
++   if (cdt->present_mode != VK_PRESENT_MODE_FIFO_LATEST_READY_KHR)
++      assert(cdt->present_modes & BITFIELD_BIT(cdt->present_mode));
++   else
++      assert(cdt->fifo_latest_ready);
+ #endif
+ }
+ 
+@@ -226,8 +239,14 @@ kopper_CreateSurface(struct zink_screen *screen, struct kopper_displaytarget *cd
+       /* VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR and VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR
+       * are not handled
+       */
+-      if (modes[i] <= VK_PRESENT_MODE_FIFO_RELAXED_KHR)
++      if (modes[i] <= VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
+          cdt->present_modes |= BITFIELD_BIT(modes[i]);
++#ifdef VK_KHR_present_mode_fifo_latest_ready
++      } else if (modes[i] == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR &&
++                 screen->info.have_EXT_present_mode_fifo_latest_ready) {
++         cdt->fifo_latest_ready = true;
++#endif
++      }
+    }
+ 
+    zink_kopper_set_present_mode_for_interval(cdt, cdt->info.initial_swap_interval);
+diff --git a/src/gallium/drivers/zink/zink_kopper.h b/src/gallium/drivers/zink/zink_kopper.h
+index 56e894a..7341306 100644
+--- a/src/gallium/drivers/zink/zink_kopper.h
++++ b/src/gallium/drivers/zink/zink_kopper.h
+@@ -90,6 +90,7 @@ struct kopper_displaytarget
+ 
+    VkSurfaceKHR surface;
+    uint32_t present_modes; //VkPresentModeKHR bitmask
++   bool fifo_latest_ready;
+    struct kopper_swapchain *swapchain;
+    struct kopper_swapchain *old_swapchain;
+    uint32_t swapchain_serial;

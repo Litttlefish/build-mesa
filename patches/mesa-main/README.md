@@ -19,12 +19,16 @@ apply cleanly to a clean checkout of the above main commit:
 - `00-gallium-static-build.patch`
 - `00-zink-static-build.patch`
 - `00-zink-swapchain-fix.patch`
+- `00-zink-swapchain-outofdate.patch`
 - `00-windows-shader-cache-db.patch`
 - `02-wgl-no-error.patch`
 - `03-wgl-kopper-loader-info.patch`
+- `04-wgl-framebuffer-refresh.patch`
 - `05-util-futex-timeout.patch`
 - `06-zink-cache-key-build-id.patch`
 - `07-zink-vblank-present.patch`
+- `08-zink-fifo-latest-ready.patch`
+- `09-zink-present-mode-env.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
 - `experiment-zink-fence-poll-no-flush.patch`
@@ -71,6 +75,46 @@ The compatibility audit against the above main checkout is:
   queues the threaded-context batch asynchronously instead of synchronously
   draining it, and skips the deferred-batch flush. Set
   `ZINK_POLL_NO_FLUSH=0` to restore upstream behavior.
+
+### Zink Win32 swapchain out-of-date handling
+
+- `00-zink-swapchain-outofdate.patch` treats `VK_ERROR_OUT_OF_DATE_KHR`
+  returned by `QueuePresentKHR` as a swapchain resize trigger, matching the
+  existing `VK_SUBOPTIMAL_KHR` handling. This covers borderless fullscreen and
+  borderless maximized startup changes where the window surface changes but the
+  WGL framebuffer size has not yet propagated to the swapchain resource.
+
+### WGL framebuffer size refresh
+
+- `04-wgl-framebuffer-refresh.patch` queries the window client size again at
+  the start of `stw_st_framebuffer_validate()`. This catches borderless
+  fullscreen or borderless-maximized transitions that happen without a usable
+  `WM_WINDOWPOSCHANGED` notification, so the WGL frontend and swapchain
+  resource see the new window size before the next frame is drawn.
+
+### Zink FIFO_LATEST_READY present mode
+
+- `08-zink-fifo-latest-ready.patch` enables the promoted
+  `VK_EXT_present_mode_fifo_latest_ready` extension (or its KHR name when the
+  driver exposes it) and tracks the mode separately because its enum value
+  does not fit the existing 32-bit `present_modes` bitmask.
+- On Windows, vsync (`interval > 0`) now prefers
+  `VK_PRESENT_MODE_FIFO_LATEST_READY_KHR` when available, falling back to
+  `VK_PRESENT_MODE_FIFO_KHR`. Adaptive vsync and unsynced modes keep their
+  existing priority, with FIFO_LATEST_READY preferred before MAILBOX when it is
+  the remaining tear-free fallback. The non-Windows WSI selection gets the
+  same preference.
+
+### Zink present mode environment override
+
+- `09-zink-present-mode-env.patch` makes Zink's kopper present-mode selection
+  honor `MESA_VK_WSI_PRESENT_MODE`, using the existing values `fifo`,
+  `relaxed`, `mailbox`, and `immediate`, plus `fifo_latest_ready` for the new
+  mode.
+- The override takes priority over `glfwSwapInterval` and the default
+  interval-based selection, including when the swap interval changes later.
+  An invalid or unsupported value logs an error and keeps the default
+  interval-based selection.
 
 ### Experimental Zink buffer-subdata command update
 
