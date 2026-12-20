@@ -67,9 +67,11 @@ The compatibility audit against the above main checkout is:
 
 - `experiment-zink-subdata-cmd-update.patch` adds two default-off switches.
   `ZINK_SUBDATA_CMD_UPDATE=1` uses `vkCmdUpdateBuffer` in
-  `zink_buffer_subdata()` for buffers marked
-  `PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY`, with 4-byte alignment and the Vulkan
-  65536-byte limit. Directly mappable buffers keep the existing map path.
+  `zink_buffer_subdata()` when `zink_buffer_map()` would have to stage:
+  non-host-visible / `PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY` buffers, or a
+  host-visible buffer whose GPU use is not complete yet. Unsynchronized,
+  persistent and user-pointer buffers keep the map path. Updates also require
+  4-byte alignment and respect the Vulkan 65536-byte limit.
 - `ZINK_TC_BUFFER_SUBDATA_BYTES=N` overrides the threaded-context buffer
   subdata threshold for testing Q12b. The default remains
   `TC_MAX_SUBDATA_BYTES` (320), and the override is capped at 8192 to keep a
