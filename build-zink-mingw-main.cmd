@@ -109,11 +109,9 @@ rem  tree is a no-op.
 call :apply patches\mesa-main\00-gallium-static-build.patch    || exit /b 1
 call :apply patches\mesa-main\00-zink-static-build.patch       || exit /b 1
 call :apply patches\mesa-main\00-zink-swapchain-fix.patch      || exit /b 1
-call :apply patches\mesa-main\00-zink-swapchain-outofdate.patch || exit /b 1
 call :apply patches\mesa-main\00-windows-shader-cache-db.patch      || exit /b 1
 call :apply patches\mesa-main\02-wgl-no-error.patch || exit /b 1
 call :apply patches\mesa-main\03-wgl-kopper-loader-info.patch || exit /b 1
-call :apply patches\mesa-main\04-wgl-framebuffer-refresh.patch || exit /b 1
 call :apply patches\mesa-main\05-util-futex-timeout.patch || exit /b 1
 call :apply patches\mesa-main\06-zink-cache-key-build-id.patch || exit /b 1
 call :apply patches\mesa-main\07-zink-vblank-present.patch || exit /b 1
