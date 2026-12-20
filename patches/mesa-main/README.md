@@ -27,6 +27,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `07-zink-vblank-present.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
+- `experiment-zink-fence-poll-no-flush.patch`
 - `experiment-zink-subdata-cmd-update.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
 - `experiment-zink-update-barriers-batch.patch`
@@ -63,10 +64,19 @@ The compatibility audit against the above main checkout is:
   With `MESA_NO_ERROR=0`, the WGL extension is not advertised and the
   attribute does not enable a no-error context.
 
+### Zink fence polling default-on
+
+- `experiment-zink-fence-poll-no-flush.patch` makes the zero-timeout
+  no-forced-flush path the default. When a threaded fence is not ready it
+  queues the threaded-context batch asynchronously instead of synchronously
+  draining it, and skips the deferred-batch flush. Set
+  `ZINK_POLL_NO_FLUSH=0` to restore upstream behavior.
+
 ### Experimental Zink buffer-subdata command update
 
-- `experiment-zink-subdata-cmd-update.patch` adds two default-off switches.
-  `ZINK_SUBDATA_CMD_UPDATE=1` uses `vkCmdUpdateBuffer` in
+- `experiment-zink-subdata-cmd-update.patch` enables
+  `ZINK_SUBDATA_CMD_UPDATE` by default. Set `ZINK_SUBDATA_CMD_UPDATE=0` to
+  disable it. The path uses `vkCmdUpdateBuffer` in
   `zink_buffer_subdata()` when `zink_buffer_map()` would have to stage:
   non-host-visible / `PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY` buffers, or a
   host-visible buffer whose GPU use is not complete yet. Unsynchronized,
@@ -74,9 +84,10 @@ The compatibility audit against the above main checkout is:
   4-byte alignment and respect the Vulkan 65536-byte limit.
 - `ZINK_TC_BUFFER_SUBDATA_BYTES=N` overrides the threaded-context buffer
   subdata threshold for testing Q12b. The default remains
-  `TC_MAX_SUBDATA_BYTES` (320), and the override is capped at 8192 to keep a
-  single queued update inside one tc batch. The texture-subdata threshold is
-  unchanged.
+  `TC_MAX_SUBDATA_BYTES` (320); do not raise it by default because larger
+  queued updates can cause batch pressure. The override is capped at 8192 to
+  keep a single queued update inside one tc batch. The texture-subdata
+  threshold is unchanged.
 
 ### Rebase notes
 

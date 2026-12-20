@@ -40,7 +40,7 @@ index 2d8f15f..be1272e 100644
  }
  
 +DEBUG_GET_ONCE_BOOL_OPTION(zink_subdata_cmd_update,
-+                           "ZINK_SUBDATA_CMD_UPDATE", false);
++                           "ZINK_SUBDATA_CMD_UPDATE", true);
 +
  static void
 -zink_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *buffer,
