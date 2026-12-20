@@ -1,0 +1,46 @@
+diff --git a/src/gallium/drivers/zink/zink_fence.c b/src/gallium/drivers/zink/zink_fence.c
+index 3baa198..e40cfce 100644
+--- a/src/gallium/drivers/zink/zink_fence.c
++++ b/src/gallium/drivers/zink/zink_fence.c
+@@ -31,6 +31,7 @@
+ #include "util/os_file.h"
+ #include "util/set.h"
+ #include "util/timespec.h"
++#include "util/u_debug.h"
+ #include "util/u_memory.h"
+ 
+ #ifdef _WIN32
+@@ -156,15 +157,30 @@ static bool
+ zink_fence_finish(struct zink_screen *screen, struct pipe_context *pctx, struct zink_tc_fence *mfence,
+                   uint64_t timeout_ns)
+ {
+-   pctx = pipe_get_driver_context(threaded_context_unwrap_sync(pctx));
+-   struct zink_context *ctx = zink_context(pctx);
+-
+    if (screen->device_lost)
+       return true;
+ 
++   bool poll_no_flush = !timeout_ns &&
++                        debug_get_bool_option("ZINK_POLL_NO_FLUSH", false);
++
++   /* A zero-timeout sync query must not synchronously drain the threaded
++    * context. Queue its batch asynchronously and let a later normal flush
++    * make progress when the fence is not ready yet. */
++   if (poll_no_flush && mfence->tc_token &&
++       !util_queue_fence_is_signalled(&mfence->ready)) {
++      if (pctx)
++         threaded_context_flush(pctx, mfence->tc_token, true);
++      return false;
++   }
++
++   pctx = pipe_get_driver_context(threaded_context_unwrap_sync(pctx));
++   struct zink_context *ctx = zink_context(pctx);
++
+    if (pctx && mfence->deferred_ctx == pctx) {
+       if (mfence->fence == ctx->deferred_fence &&
+           zink_batch_state(mfence->fence)->usage.submit_count == mfence->submit_count) {
++         if (poll_no_flush)
++            return false;
+          zink_context(pctx)->bs->has_work = true;
+          /* this must be the current batch */
+          pctx->flush(pctx, NULL, !timeout_ns ? PIPE_FLUSH_ASYNC : 0);
