@@ -1,0 +1,183 @@
+diff --git a/src/gallium/drivers/zink/zink_bo.c b/src/gallium/drivers/zink/zink_bo.c
+index fa5410b..60d3cf9 100644
+--- a/src/gallium/drivers/zink/zink_bo.c
++++ b/src/gallium/drivers/zink/zink_bo.c
+@@ -1595,6 +1595,13 @@ zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
+    p_atomic_inc(&real->u.real.map_count);
+    void *cpu = p_atomic_read(&real->u.real.cpu_ptr);
+    struct zink_clientptr_range *clientptr_range = p_atomic_read(&real->u.real.clientptr_range);
++   bool supports_placed_map =
++      screen->info.have_EXT_map_memory_placed &&
++      screen->info.map_memory_placed_feats.memoryMapPlaced &&
++      screen->info.map_memory_placed_feats.memoryUnmapReserve;
++#if DETECT_OS_WINDOWS
++   supports_placed_map = false;
++#endif
+ 
+    if (cpu && clientptr_range) {
+       assert(clientptr_range->b.start == cpu);
+@@ -1603,6 +1610,46 @@ zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
+       return true;
+    }
+ 
++   if (!clientptr_range && !supports_placed_map) {
++      zink_bo_lock_mem(real);
++      if (!real->u.real.clientptr_range) {
++         cpu = real->u.real.cpu_ptr;
++         if (!cpu) {
++            VkResult result = VKSCR(MapMemory)(screen->dev, real->mem, 0, real->base.size, 0, &cpu);
++            if (result != VK_SUCCESS) {
++               mesa_loge("ZINK: vkMapMemory failed (%s)", vk_Result_to_str(result));
++               zink_bo_unlock_mem(real);
++               p_atomic_dec(&real->u.real.map_count);
++               return false;
++            }
++            if (unlikely(zink_debug & ZINK_DEBUG_MAP)) {
++               p_atomic_add(&screen->mapped_vram, real->base.size);
++               mesa_loge("NEW MAP(%"PRIu64") TOTAL(%"PRIu64")", real->base.size, screen->mapped_vram);
++            }
++            p_atomic_set(&real->u.real.cpu_ptr, cpu);
++         }
++         struct zink_clientptr_range *range = CALLOC_STRUCT(zink_clientptr_range);
++         if (!range) {
++            zink_bo_unlock_mem(real);
++            p_atomic_dec(&real->u.real.map_count);
++            return false;
++         }
++         range->b.start = cpu;
++         range->b.size = real->base.size;
++         range->placed = false;
++         p_atomic_set(&real->u.real.clientptr_range, range);
++      }
++      zink_bo_unlock_mem(real);
++      cpu = p_atomic_read(&real->u.real.cpu_ptr);
++      if (!cpu) {
++         p_atomic_dec(&real->u.real.map_count);
++         return false;
++      }
++      *ptr = (uint8_t *)cpu + offset;
++      *range_size = 0;
++      return true;
++   }
++
+    if (!new_clientptr_range || new_clientptr_range->size != real->base.size) {
+       p_atomic_dec(&real->u.real.map_count);
+       *ptr = NULL;
+@@ -1646,6 +1693,7 @@ zink_bo_map_clientptr(struct zink_screen *screen, struct zink_bo *bo,
+ 
+       struct zink_clientptr_range *clientptr_range = CALLOC_STRUCT(zink_clientptr_range);
+       clientptr_range->b = *new_clientptr_range;
++      clientptr_range->placed = true;
+       new_clientptr_range->start = NULL;
+       new_clientptr_range->size = 0;
+ 
+@@ -1703,20 +1751,24 @@ zink_bo_unmap_clientptr_range(struct zink_screen *screen, struct zink_bo *bo, st
+       mesa_loge("UNMAP(%"PRIu64") TOTAL(%"PRIu64")", bo->base.size, screen->mapped_vram);
+    }
+ 
+-   VkMemoryUnmapInfo mem_unmap_info = {
+-      .sType = VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
+-      .memory = bo->mem,
+-      .flags = VK_MEMORY_UNMAP_RESERVE_BIT_EXT,
+-   };
++   if (old_range->placed) {
++#if !DETECT_OS_WINDOWS
++      VkMemoryUnmapInfo mem_unmap_info = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO,
++         .memory = bo->mem,
++         .flags = VK_MEMORY_UNMAP_RESERVE_BIT_EXT,
++      };
+ 
+-   VKSCR(UnmapMemory2)(screen->dev, &mem_unmap_info);
++      VKSCR(UnmapMemory2)(screen->dev, &mem_unmap_info);
+ 
+-   /* VK_MEMORY_UNMAP_RESERVE_BIT_EXT sets page protection to PROT_NONE, so reset to PROT_READ|PROT_WRITE */
+-#if !DETECT_OS_WINDOWS
+-   mprotect(old_range->b.start, old_range->b.size, PROT_READ|PROT_WRITE);
++      /* VK_MEMORY_UNMAP_RESERVE_BIT_EXT sets page protection to PROT_NONE, so reset to PROT_READ|PROT_WRITE */
++      mprotect(old_range->b.start, old_range->b.size, PROT_READ|PROT_WRITE);
+ #else
+-   UNREACHABLE("client ptr not supported on Windows");
++      UNREACHABLE("placed client pointer mapping is not supported on Windows");
+ #endif
++   } else {
++      VKSCR(UnmapMemory)(screen->dev, bo->mem);
++   }
+ 
+    zink_bo_unlock_mem(bo);
+ 
+@@ -1734,9 +1786,13 @@ zink_bo_destroy_clientptr(struct zink_screen *screen, struct zink_bo *bo)
+    assert(ret && "ZINK: can't destroy a client-pointer bo still mapped.\n");
+ 
+    if (range) {
+-      simple_mtx_lock(&clientptr_heap->free_ranges_lock);
+-      list_addtail(&range->free_ranges_link, &clientptr_heap->free_ranges);
+-      simple_mtx_unlock(&clientptr_heap->free_ranges_lock);
++      if (range->placed) {
++         simple_mtx_lock(&clientptr_heap->free_ranges_lock);
++         list_addtail(&range->free_ranges_link, &clientptr_heap->free_ranges);
++         simple_mtx_unlock(&clientptr_heap->free_ranges_lock);
++      } else {
++         FREE(range);
++      }
+    }
+ 
+    bo->u.real.clientptr_heap = NULL;
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 2d8f15f..f34e59e 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -1690,11 +1690,16 @@ create_buffer(struct zink_screen *screen, struct zink_resource_object *obj,
+ 
+    if (templ->usage == PIPE_USAGE_STAGING)
+       alloc_info->flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+-   else if (templ->usage == PIPE_USAGE_STREAM)
+-      /* uploads are read on every draw, so keep them in VRAM unless the buffer is huge */
++   else if (templ->usage == PIPE_USAGE_STREAM) {
++      /* uploads are read on every draw, so keep them in VRAM unless the buffer is huge.
++       * Client-pointer buffers need a CPU-visible mapping, including when the
++       * visible VRAM is not reported as coherent. */
++      bool use_visible_vram = screen->vis_vram_coherent ||
++                              (templ->clientptr_heap && screen->resizable_bar);
+       alloc_info->flags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+-                          (screen->vis_vram_coherent && templ->width0 <= ZINK_STREAM_VRAM_MAX_SIZE ?
++                          (use_visible_vram && templ->width0 <= ZINK_STREAM_VRAM_MAX_SIZE ?
+                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT : 0);
++   }
+    else if (templ->usage == PIPE_USAGE_IMMUTABLE)
+       alloc_info->flags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    else
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index 27ed1c9..0b18d7f 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1348,9 +1348,17 @@ zink_init_screen_caps(struct zink_screen *screen)
+    }
+ 
+    caps->map_client_pointer =
++#if DETECT_OS_WINDOWS
++      /* On Windows, use a normal host-visible mapping and let the driver
++       * choose the address. This works with BAR/ReBAR-backed VRAM without
++       * VK_EXT_map_memory_placed. */
++      screen->resizable_bar &&
++      screen->heap_count[ZINK_HEAP_DEVICE_LOCAL_VISIBLE] > 0;
++#else
+       (screen->info.have_EXT_map_memory_placed &&
+        screen->info.map_memory_placed_feats.memoryMapPlaced &&
+        screen->info.map_memory_placed_feats.memoryUnmapReserve);
++#endif
+ }
+ 
+ static VkSampleCountFlagBits
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index cb0fe7d..b9a407d 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -782,6 +782,7 @@ zink_bo(struct pb_buffer_lean *pbuf)
+ struct zink_clientptr_range {
+    struct pipe_clientptr_range b;
+    struct list_head free_ranges_link;
++   bool placed;
+ };
+ 
+ static inline struct zink_clientptr_range *
