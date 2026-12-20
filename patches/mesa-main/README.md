@@ -27,7 +27,6 @@ apply cleanly to a clean checkout of the above main commit:
 - `07-zink-vblank-present.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
-- `experiment-zink-fence-poll-no-flush.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
 - `experiment-zink-update-barriers-batch.patch`
 
@@ -62,15 +61,6 @@ The compatibility audit against the above main checkout is:
   attribute handling now use the same `stw_no_error_enabled()` gate.
   With `MESA_NO_ERROR=0`, the WGL extension is not advertised and the
   attribute does not enable a no-error context.
-
-### Experimental Zink fence polling
-
-- `experiment-zink-fence-poll-no-flush.patch` adds `ZINK_POLL_NO_FLUSH=1`
-  for zero-timeout fence polling. When enabled, Zink avoids synchronously
-  draining `u_threaded_context` for a not-ready threaded fence and skips the
-  deferred-batch `pctx->flush()` that otherwise makes every status poll submit
-  the current batch. A later normal flush is expected to provide progress.
-  Default is off, matching upstream behavior.
 
 ### Rebase notes
 
