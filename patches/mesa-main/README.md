@@ -27,6 +27,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `07-zink-vblank-present.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
+- `experiment-zink-subdata-cmd-update.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
 - `experiment-zink-update-barriers-batch.patch`
 
@@ -61,6 +62,19 @@ The compatibility audit against the above main checkout is:
   attribute handling now use the same `stw_no_error_enabled()` gate.
   With `MESA_NO_ERROR=0`, the WGL extension is not advertised and the
   attribute does not enable a no-error context.
+
+### Experimental Zink buffer-subdata command update
+
+- `experiment-zink-subdata-cmd-update.patch` adds two default-off switches.
+  `ZINK_SUBDATA_CMD_UPDATE=1` uses `vkCmdUpdateBuffer` in
+  `zink_buffer_subdata()` for buffers marked
+  `PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY`, with 4-byte alignment and the Vulkan
+  65536-byte limit. Directly mappable buffers keep the existing map path.
+- `ZINK_TC_BUFFER_SUBDATA_BYTES=N` overrides the threaded-context buffer
+  subdata threshold for testing Q12b. The default remains
+  `TC_MAX_SUBDATA_BYTES` (320), and the override is capped at 8192 to keep a
+  single queued update inside one tc batch. The texture-subdata threshold is
+  unchanged.
 
 ### Rebase notes
 

@@ -1,0 +1,87 @@
+diff --git a/src/gallium/auxiliary/util/u_threaded_context.c b/src/gallium/auxiliary/util/u_threaded_context.c
+index b25d6aa..0750481 100644
+--- a/src/gallium/auxiliary/util/u_threaded_context.c
++++ b/src/gallium/auxiliary/util/u_threaded_context.c
+@@ -3607,6 +3607,10 @@ is_mergeable_buffer_subdata(const struct tc_call_base *previous_call,
+           && (subdata->offset + subdata->size) == offset;
+ }
+ 
++DEBUG_GET_ONCE_NUM_OPTION(max_buffer_subdata_bytes,
++                          "ZINK_TC_BUFFER_SUBDATA_BYTES",
++                          TC_MAX_SUBDATA_BYTES);
++
+ static void
+ tc_buffer_subdata(struct pipe_context *_pipe,
+                   struct pipe_resource *resource,
+@@ -3615,6 +3619,7 @@ tc_buffer_subdata(struct pipe_context *_pipe,
+ {
+    struct threaded_context *tc = threaded_context(_pipe);
+    struct threaded_resource *tres = threaded_resource(resource);
++   int64_t max_buffer_subdata_bytes = debug_get_option_max_buffer_subdata_bytes();
+ 
+    if (!size)
+       return;
+@@ -3632,7 +3637,8 @@ tc_buffer_subdata(struct pipe_context *_pipe,
+     */
+    if (usage & (PIPE_MAP_UNSYNCHRONIZED |
+                 PIPE_MAP_DISCARD_WHOLE_RESOURCE) ||
+-       size > TC_MAX_SUBDATA_BYTES ||
++       size > (max_buffer_subdata_bytes > 0 ?
++               MIN2(max_buffer_subdata_bytes, 8192) : 0) ||
+        tres->cpu_storage) {
+       struct pipe_transfer *transfer;
+       struct pipe_box box;
+diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
+index 2d8f15f..b962160 100644
+--- a/src/gallium/drivers/zink/zink_resource.c
++++ b/src/gallium/drivers/zink/zink_resource.c
+@@ -3973,12 +3973,16 @@ zink_image_unmap(struct pipe_context *pctx, struct pipe_transfer *ptrans)
+    transfer_unmap(pctx, ptrans);
+ }
+ 
++DEBUG_GET_ONCE_BOOL_OPTION(zink_subdata_cmd_update,
++                           "ZINK_SUBDATA_CMD_UPDATE", false);
++
+ static void
+-zink_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *buffer,
++zink_buffer_subdata(struct pipe_context *pctx, struct pipe_resource *buffer,
+                     unsigned usage, unsigned offset, unsigned size, const void *data)
+ {
+    struct pipe_transfer *transfer = NULL;
+    struct zink_resource *res = zink_resource(buffer);
++   struct zink_context *ctx = zink_context(pctx);
+    struct pipe_box box;
+    uint8_t *map = NULL;
+ 
+@@ -3988,11 +3992,29 @@ zink_buffer_subdata(struct pipe_context *ctx, struct pipe_resource *buffer,
+    if (!(usage & PIPE_MAP_DIRECTLY))
+       usage |= PIPE_MAP_DISCARD_RANGE;
+ 
++   if (!(usage & PIPE_MAP_DIRECTLY) &&
++       debug_get_option_zink_subdata_cmd_update() &&
++       (res->base.b.flags & PIPE_RESOURCE_FLAG_DONT_MAP_DIRECTLY) &&
++       !res->base.is_shared && res->obj->is_buffer &&
++       (res->obj->vkusage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) &&
++       !(offset & 3) && !(size & 3) && size <= 65536 &&
++       offset <= res->base.b.width0 && size <= res->base.b.width0 - offset) {
++      zink_resource_buffer_transfer_dst_barrier(ctx, res, offset, size);
++      VkCommandBuffer cmdbuf = zink_get_cmdbuf(ctx, NULL, res);
++      zink_batch_reference_resource_rw(ctx, res, true);
++      VKCTX(CmdUpdateBuffer)(cmdbuf, res->obj->buffer, offset, size, data);
++      util_range_add(&res->base.b, &res->valid_buffer_range, offset, offset + size);
++      if (res->real_buffer_range)
++         util_range_add(&res->base.b, res->real_buffer_range, offset, offset + size);
++      res->subdata = false;
++      return;
++   }
++
+    u_box_1d(offset, size, &box);
+-   map = zink_buffer_map(ctx, buffer, 0, usage, &box, &transfer);
++   map = zink_buffer_map(pctx, buffer, 0, usage, &box, &transfer);
+    if (map) {
+       memcpy(map, data, size);
+-      zink_buffer_unmap(ctx, transfer);
++      zink_buffer_unmap(pctx, transfer);
+    }
+    res->subdata = false;
+ }
