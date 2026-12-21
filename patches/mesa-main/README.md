@@ -22,6 +22,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `00-windows-shader-cache-db.patch`
 - `02-wgl-no-error.patch`
 - `03-wgl-kopper-loader-info.patch`
+- `04-wgl-framechanged.patch`
 - `05-util-futex-timeout.patch`
 - `06-zink-cache-key-build-id.patch`
 - `07-zink-vblank-present.patch`
@@ -74,6 +75,15 @@ The compatibility audit against the above main checkout is:
   draining it, and skips the deferred-batch flush. Set
   `ZINK_POLL_NO_FLUSH=0` to restore upstream behavior.
 
+### WGL borderless frame-change notification
+
+- `04-wgl-framechanged.patch` makes the WGL `WM_WINDOWPOSCHANGED` handler
+  query the client size for `SWP_FRAMECHANGED` notifications. Removing window
+  borders keeps the outer window position and size unchanged, so callers such
+  as Special K send only `SWP_FRAMECHANGED`; the previous `SWP_NOMOVE` and
+  `SWP_NOSIZE` filter discarded that notification even though the client area
+  changed.
+
 ### Zink FIFO_LATEST_READY present mode
 
 - `08-zink-fifo-latest-ready.patch` enables the promoted
@@ -93,10 +103,12 @@ The compatibility audit against the above main checkout is:
   honor `MESA_VK_WSI_PRESENT_MODE`, using the existing values `fifo`,
   `relaxed`, `mailbox`, and `immediate`, plus `fifo_latest_ready` for the new
   mode.
-- The override takes priority over `glfwSwapInterval` and the default
-  interval-based selection, including when the swap interval changes later.
-  An invalid or unsupported value logs an error and keeps the default
-  interval-based selection.
+- The override chooses the kopper WSI's Vulkan present mode; it does not
+  replace the WGL swap interval state. `glfwSwapInterval` and
+  `wglSwapIntervalEXT` still store the interval, and the interval is still
+  forwarded to Zink, but the environment variable keeps the selected present
+  mode fixed when the interval changes later. An invalid or unsupported value
+  logs an error and keeps the default interval-based selection.
 
 ### Experimental Zink buffer-subdata command update
 

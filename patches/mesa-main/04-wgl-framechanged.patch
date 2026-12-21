@@ -1,0 +1,13 @@
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index db5fa09..64e7329 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -240,7 +240,7 @@ stw_call_window_proc(int nCode, WPARAM wParam, LPARAM lParam)
+           * can be masked out by the application.
+           */
+          LPWINDOWPOS lpWindowPos = (LPWINDOWPOS)pParams->lParam;
+-         if ((lpWindowPos->flags & SWP_SHOWWINDOW) ||
++         if ((lpWindowPos->flags & (SWP_SHOWWINDOW | SWP_FRAMECHANGED)) ||
+              !(lpWindowPos->flags & SWP_NOMOVE) ||
+              !(lpWindowPos->flags & SWP_NOSIZE)) {
+             fb = stw_framebuffer_from_hwnd( pParams->hwnd );
