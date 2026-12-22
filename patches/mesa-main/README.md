@@ -174,3 +174,12 @@ submit signaled `vk_dxgi`'s timeline semaphore and `zink_dxgi_present()` waited
 on the corresponding D3D12 fence value; 120 frames completed successfully. The
 result is in `mesa-debug/zink-dxgi-probe/result-fence.txt`. The full Zink batch
 submission and Mesa build still need an Actions compile and run.
+
+`experiment-zink-dxgi-recreate.patch` is the third-stage patch and applies
+after the fence patch. It destroys the old DXGI swapchain before creating a new
+one for a resize/fullscreen transition, instead of creating the replacement
+while the old flip swapchain is still attached to the HWND. If
+`dvk_acquireImage` times out after a window/context transition, Zink rebuilds
+the swapchain once and retries; if that also fails, the displaytarget is
+killed back to a normal resource rather than waiting on the stale frame-latency
+object indefinitely.
