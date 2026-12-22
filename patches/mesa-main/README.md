@@ -27,6 +27,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `06-zink-cache-key-build-id.patch`
 - `07-zink-vblank-present.patch`
 - `08-zink-fifo-latest-ready.patch`
+- `08-zink-fifo-latest-ready-mapping.patch`
 - `09-zink-present-mode-env.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
@@ -90,12 +91,13 @@ The compatibility audit against the above main checkout is:
   `VK_EXT_present_mode_fifo_latest_ready` extension (or its KHR name when the
   driver exposes it) and tracks the mode separately because its enum value
   does not fit the existing 32-bit `present_modes` bitmask.
-- On Windows, vsync (`interval > 0`) now prefers
-  `VK_PRESENT_MODE_FIFO_LATEST_READY_KHR` when available, falling back to
-  `VK_PRESENT_MODE_FIFO_KHR`. Adaptive vsync and unsynced modes keep their
-  existing priority, with FIFO_LATEST_READY preferred before MAILBOX when it is
-  the remaining tear-free fallback. The non-Windows WSI selection gets the
-  same preference.
+- `08-zink-fifo-latest-ready-mapping.patch` corrects the mode selection:
+  `VK_PRESENT_MODE_FIFO_LATEST_READY_KHR` can release multiple images per
+  vblank, so it is not a vsync cap. Vsync (`interval > 0`) keeps plain FIFO;
+  adaptive vsync keeps RELAXED, IMMEDIATE, and then FIFO. FIFO_LATEST_READY is
+  only used as a lower-latency tear-free fallback for unsynced (`interval == 0`)
+  presenting when IMMEDIATE is unavailable, before MAILBOX. The non-Windows WSI
+  selection gets the same preference.
 
 ### Zink present mode environment override
 
@@ -135,3 +137,40 @@ The compatibility audit against the above main checkout is:
 - The update-barriers batching patch was adapted to main's current
   `zink_update_barriers()` structure. Its batching scope remains
   function-internal.
+
+### Experimental Zink DXGI present backend
+
+`experiment-zink-dxgi.patch` is a prototype that is **not in the default
+sequence**. Apply it after the 19 active patches and launch with
+`ZINK_DXGI=1`. `zink_dxgi.cpp` creates a D3D12 device and a flip-model DXGI
+swapchain matching the Vulkan adapter LUID. It uses `vk_dxgi`'s blit mode: Zink
+renders to one shared Vulkan image, and the D3D12 queue copies it into the
+current DXGI backbuffer before `Present`. The prototype currently makes the
+present synchronous with `vkQueueWaitIdle`; it validates the window and present
+path, not performance. `VK_KHR_external_semaphore_win32` with a D3D12 fence is
+not wired into this first Zink prototype yet, although the standalone probe
+verified that D3D12 fence import into a Vulkan timeline semaphore works.
+
+The patch adds `zink_dxgi.cpp` and `vk_dxgi.h` under
+`src/gallium/drivers/zink`, adds `d3d12` and `dxgi` libraries for Windows, and
+keeps the existing Vulkan WSI path when `ZINK_DXGI` is unset. The standalone
+direct-backbuffer probe is under `mesa-debug/zink-dxgi-probe`; its 120-frame
+successful run on the RTX 5060 is recorded in
+`mesa-debug/zink-dxgi-probe/result.txt`. The prototype has not been compiled as
+part of Mesa in this workspace, so the first Actions run should be treated as a
+compilation and bring-up test.
+
+`experiment-zink-dxgi-fence.patch` is the second-stage patch and applies after
+`experiment-zink-dxgi.patch`. It removes the synchronous `vkQueueWaitIdle` from
+the DXGI present path. Zink's batch submission now signals `vk_dxgi`'s
+timeline semaphore at the per-frame value returned by `dvk_acquireImage`, and
+the D3D12 queue waits on the corresponding fence value before copying the
+shared image and presenting. The readback present path also supplies the
+timeline value, and the DXGI displaytarget disables Zink's async present-fence
+path. The first-stage patch remains the smaller bring-up target.
+
+The second-stage wrapper was also run standalone on the RTX 5060. A Vulkan
+submit signaled `vk_dxgi`'s timeline semaphore and `zink_dxgi_present()` waited
+on the corresponding D3D12 fence value; 120 frames completed successfully. The
+result is in `mesa-debug/zink-dxgi-probe/result-fence.txt`. The full Zink batch
+submission and Mesa build still need an Actions compile and run.
