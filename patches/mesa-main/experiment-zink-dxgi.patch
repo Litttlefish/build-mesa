@@ -1655,9 +1655,9 @@ index 0380cd6..9322e16 100644
 +   if (screen->dxgi)
 +      return screen->dxgi;
 +   LUID luid = {0};
-+   if (!screen->base.get_device_luid ||
-+       !screen->base.get_device_luid(&screen->base, (char *)&luid))
++   if (!screen->base.get_device_luid)
 +      return NULL;
++   screen->base.get_device_luid(&screen->base, (char *)&luid);
 +   struct zink_dxgi_functions functions = {
 +      .create_image = VKSCR(CreateImage),
 +      .get_memory_win32_handle_properties = VKSCR(GetMemoryWin32HandlePropertiesKHR),
