@@ -125,6 +125,8 @@ call :apply patches\mesa-main\experiment-zink-fence-poll-no-flush.patch || exit 
 call :apply patches\mesa-main\experiment-zink-subdata-cmd-update.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
+call :apply patches\mesa-main\experiment-zink-dxgi-fence.patch || exit /b 1
+call :apply patches\mesa-main\experiment-zink-dxgi.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
