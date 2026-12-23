@@ -125,9 +125,6 @@ call :apply patches\mesa-main\experiment-zink-fence-poll-no-flush.patch || exit 
 call :apply patches\mesa-main\experiment-zink-subdata-cmd-update.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
-call :apply patches\mesa-main\experiment-zink-dxgi.patch || exit /b 1
-call :apply patches\mesa-main\experiment-zink-dxgi-fence.patch || exit /b 1
-call :apply patches\mesa-main\experiment-zink-dxgi-recreate.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
@@ -219,7 +216,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin 6be795dce2b70b8ddaf82e656932b622b81d9ca7 || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin 9677ca31ef5bf2a05ac2b93a87f7936a4fdfd5e8 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
