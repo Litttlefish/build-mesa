@@ -26,8 +26,6 @@ apply cleanly to a clean checkout of the above main commit:
 - `05-util-futex-timeout.patch`
 - `06-zink-cache-key-build-id.patch`
 - `07-zink-vblank-present.patch`
-- `08-zink-fifo-latest-ready.patch`
-- `08-zink-fifo-latest-ready-mapping.patch`
 - `09-zink-present-mode-env.patch`
 - `08-util-thread-names.patch`
 - `10-win-thread-priorities.patch`
@@ -85,32 +83,29 @@ The compatibility audit against the above main checkout is:
   `SWP_NOSIZE` filter discarded that notification even though the client area
   changed.
 
-### Zink FIFO_LATEST_READY present mode
+### Zink present mode selection
 
-- `08-zink-fifo-latest-ready.patch` enables the promoted
-  `VK_EXT_present_mode_fifo_latest_ready` extension (or its KHR name when the
-  driver exposes it) and tracks the mode separately because its enum value
-  does not fit the existing 32-bit `present_modes` bitmask.
-- `08-zink-fifo-latest-ready-mapping.patch` corrects the mode selection:
-  `VK_PRESENT_MODE_FIFO_LATEST_READY_KHR` can release multiple images per
-  vblank, so it is not a vsync cap. Vsync (`interval > 0`) keeps plain FIFO;
-  adaptive vsync keeps RELAXED, IMMEDIATE, and then FIFO. FIFO_LATEST_READY is
-  only used as a lower-latency tear-free fallback for unsynced (`interval == 0`)
-  presenting when IMMEDIATE is unavailable, before MAILBOX. The non-Windows WSI
-  selection gets the same preference.
+- `07-zink-vblank-present.patch` only selects `FIFO` and `IMMEDIATE` on
+  Windows. Swap interval zero, and the adaptive `-1` fallback, select
+  `IMMEDIATE` when the surface supports it, otherwise `FIFO`. A positive
+  interval selects `FIFO`.
+- `MAILBOX`, `FIFO_RELAXED`, and `FIFO_LATEST_READY` are no longer exposed or
+  selected by this series. The former `08-zink-fifo-latest-ready*.patch` files
+  were removed.
 
 ### Zink present mode environment override
 
 - `09-zink-present-mode-env.patch` makes Zink's kopper present-mode selection
-  honor `MESA_VK_WSI_PRESENT_MODE`, using the existing values `fifo`,
-  `relaxed`, `mailbox`, and `immediate`, plus `fifo_latest_ready` for the new
-  mode.
+  honor `MESA_VK_WSI_PRESENT_MODE`, with only `fifo` and `immediate` accepted.
+  Any other value logs an error and keeps the interval-based selection.
 - The override chooses the kopper WSI's Vulkan present mode; it does not
   replace the WGL swap interval state. `glfwSwapInterval` and
   `wglSwapIntervalEXT` still store the interval, and the interval is still
   forwarded to Zink, but the environment variable keeps the selected present
   mode fixed when the interval changes later. An invalid or unsupported value
-  logs an error and keeps the default interval-based selection.
+  logs an error and keeps the default interval-based selection. On Windows
+  the value is read with `GetEnvironmentVariableA`, so launchers that set it
+  after the C runtime has cached its environment are also supported.
 
 ### Experimental Zink buffer-subdata command update
 
@@ -137,4 +132,3 @@ The compatibility audit against the above main checkout is:
 - The update-barriers batching patch was adapted to main's current
   `zink_update_barriers()` structure. Its batching scope remains
   function-internal.
-

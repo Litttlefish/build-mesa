@@ -1,35 +1,45 @@
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index e96ac2d..f3d57b1 100644
+index 0bd01af..5cae9ac 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -25,6 +25,7 @@
+@@ -24,7 +24,12 @@
+ 
  #include "util/detect_os.h"
  
++#if DETECT_OS_WINDOWS
++#include <windows.h>
++#endif
++
  #include <stdlib.h>
 +#include <string.h>
  
  #include "zink_context.h"
  #include "zink_screen.h"
-@@ -32,9 +33,59 @@
+@@ -32,9 +37,56 @@
  #include "zink_resource.h"
  #include "zink_kopper.h"
  
-+static bool
-+zink_kopper_supports_present_mode(const struct kopper_displaytarget *cdt,
-+                                  VkPresentModeKHR mode)
++static const char *
++zink_kopper_present_mode_env(void)
 +{
-+#ifdef VK_KHR_present_mode_fifo_latest_ready
-+   if (mode == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR)
-+      return cdt->fifo_latest_ready;
++#if DETECT_OS_WINDOWS
++   /* The launcher's environment setup may use SetEnvironmentVariable after
++    * the C runtime initialized its cached environment. */
++   static char value[32];
++   DWORD size = GetEnvironmentVariableA("MESA_VK_WSI_PRESENT_MODE",
++                                        value, sizeof(value));
++   if (size == 0 || size >= sizeof(value))
++      return NULL;
++   return value;
++#else
++   return getenv("MESA_VK_WSI_PRESENT_MODE");
 +#endif
-+   return mode <= VK_PRESENT_MODE_FIFO_RELAXED_KHR &&
-+          (cdt->present_modes & BITFIELD_BIT(mode));
 +}
 +
 +static bool
 +zink_kopper_override_present_mode(struct kopper_displaytarget *cdt)
 +{
-+   const char *env = getenv("MESA_VK_WSI_PRESENT_MODE");
++   const char *env = zink_kopper_present_mode_env();
 +   VkPresentModeKHR mode;
 +
 +   if (!env)
@@ -37,22 +47,14 @@ index e96ac2d..f3d57b1 100644
 +
 +   if (!strcmp(env, "fifo"))
 +      mode = VK_PRESENT_MODE_FIFO_KHR;
-+   else if (!strcmp(env, "relaxed"))
-+      mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-+   else if (!strcmp(env, "mailbox"))
-+      mode = VK_PRESENT_MODE_MAILBOX_KHR;
 +   else if (!strcmp(env, "immediate"))
 +      mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-+#ifdef VK_KHR_present_mode_fifo_latest_ready
-+   else if (!strcmp(env, "fifo_latest_ready"))
-+      mode = VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
-+#endif
 +   else {
 +      mesa_loge("Invalid MESA_VK_WSI_PRESENT_MODE value!");
 +      return false;
 +   }
 +
-+   if (!zink_kopper_supports_present_mode(cdt, mode)) {
++   if (!(cdt->present_modes & BITFIELD_BIT(mode))) {
 +      mesa_loge("Unsupported MESA_VK_WSI_PRESENT_MODE value!");
 +      return false;
 +   }
@@ -68,5 +70,5 @@ index e96ac2d..f3d57b1 100644
 +      return;
 +
  #if DETECT_OS_WINDOWS
-     /* Honor the application's swap interval.  This used to be a hardcoded
-      * IMMEDIATE ("not hooked up yet"), which ignored wglSwapIntervalEXT
+     /* Only FIFO and IMMEDIATE are exposed by the Zink DXGI patch series.
+      * Keep the swap interval meaningful without advertising MAILBOX,

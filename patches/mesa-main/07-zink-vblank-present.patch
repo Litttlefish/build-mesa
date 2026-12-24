@@ -1,5 +1,5 @@
 diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
-index 0c3fea7..8bd238c 100644
+index 82a6307..1025366 100644
 --- a/src/egl/drivers/wgl/egl_wgl.c
 +++ b/src/egl/drivers/wgl/egl_wgl.c
 @@ -758,6 +758,18 @@ static EGLBoolean
@@ -41,46 +41,28 @@ index 9ee68fe..e9a7918 100644
        break;
     }
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 872d9dd..43d5d49 100644
+index e16b814..0bd01af 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -36,8 +36,33 @@ static void
+@@ -36,8 +36,15 @@ static void
  zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
  {
  #if DETECT_OS_WINDOWS
 -    // not hooked up yet so let's not sabotage benchmarks
 -    cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-+    /* Honor the application's swap interval.  This used to be a hardcoded
-+     * IMMEDIATE ("not hooked up yet"), which ignored wglSwapIntervalEXT
-+     * entirely.  The WGL frontend forwards the requested interval here
-+     * through PIPE_CONTEXT_PARAM_SWAP_INTERVAL, and the value recorded in
-+     * kopper_loader_info covers the initial swapchain. */
-+    if (interval < 0) {
-+       /* Adaptive vsync (WGL_EXT_swap_control_tear): synchronize to vblank
-+        * while frames are on time, tear instead of blocking when one is
-+        * late.  VK_PRESENT_MODE_FIFO_RELAXED_KHR is exactly this, but it is
-+        * optional, so fall back to IMMEDIATE (never block, may tear). */
-+       if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_FIFO_RELAXED_KHR))
-+          cdt->present_mode = VK_PRESENT_MODE_FIFO_RELAXED_KHR;
-+       else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
-+          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-+       else
-+          cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
-+    } else if (interval == 0) {
-+       if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR))
-+          cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
-+       else if (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_MAILBOX_KHR))
-+          cdt->present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
-+       else
-+          cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
-+    } else {
-+       /* FIFO is mandatory, and it is what "vsync on" means. */
++    /* Only FIFO and IMMEDIATE are exposed by this Zink present-mode patch.
++     * Keep the swap interval meaningful without advertising MAILBOX,
++     * FIFO_RELAXED, or FIFO_LATEST_READY.  Adaptive vsync falls back to
++     * IMMEDIATE when the surface supports it. */
++    if (interval <= 0 &&
++        (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR)))
++       cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++    else
 +       cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
-+    }
  #else
     assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
     if (interval == 0) {
-@@ -1397,6 +1422,25 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
+@@ -1397,6 +1404,25 @@ zink_kopper_set_swap_interval(struct pipe_context *pctx, struct pipe_resource *p
     }
  }
  
@@ -121,10 +103,10 @@ index 7a2d70e..56e894a 100644
  zink_kopper_query_buffer_age(struct pipe_context *pctx, struct pipe_resource *pres);
  void
 diff --git a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
-index 79f1dcd..02ec2fe 100644
+index 2a9f727..1d0fc53 100644
 --- a/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
 +++ b/src/gallium/frontends/wgl/stw_ext_extensionsstring.c
-@@ -56,7 +56,8 @@ static const char stw_extension_string[] =
+@@ -73,7 +73,8 @@ static const char stw_extension_string[] =
     "WGL_EXT_create_context_es_profile "
     "WGL_EXT_create_context_es2_profile "
     "WGL_EXT_extensions_string "
@@ -196,7 +178,7 @@ index 87a620a..e431540 100644
     return true;
  }
 diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
-index db5fa09..897d66f 100644
+index 64e7329..e6107f5 100644
 --- a/src/gallium/frontends/wgl/stw_framebuffer.c
 +++ b/src/gallium/frontends/wgl/stw_framebuffer.c
 @@ -30,6 +30,7 @@
@@ -238,10 +220,10 @@ index db5fa09..897d66f 100644
     }
  
 diff --git a/src/gallium/include/pipe/p_defines.h b/src/gallium/include/pipe/p_defines.h
-index 5866125..569eea1 100644
+index 36179bb..8f2c563 100644
 --- a/src/gallium/include/pipe/p_defines.h
 +++ b/src/gallium/include/pipe/p_defines.h
-@@ -1288,6 +1288,15 @@ enum pipe_context_param
+@@ -1286,6 +1286,15 @@ enum pipe_context_param
      * default to c = 0.
      */
     PIPE_CONTEXT_PARAM_MAG_SWITCHOVER_HALF,
