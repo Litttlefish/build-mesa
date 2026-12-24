@@ -70,5 +70,5 @@ index 0bd01af..5cae9ac 100644
 +      return;
 +
  #if DETECT_OS_WINDOWS
-     /* Only FIFO and IMMEDIATE are exposed by the Zink DXGI patch series.
+     /* Only FIFO and IMMEDIATE are exposed by this Zink present-mode patch.
       * Keep the swap interval meaningful without advertising MAILBOX,
