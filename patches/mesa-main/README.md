@@ -35,6 +35,8 @@ apply cleanly to a clean checkout of the above main commit:
 - `experiment-zink-update-barriers-batch.patch`
 - `14-zink-lazy-fence-tc-sync.patch`
 - `15-zink-inline-idle-flush.patch`
+- `16-zink-fence-lazy-sync-fix.patch`
+- `17-zink-second-batch-tweaks.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -123,6 +125,16 @@ The compatibility audit against the above main checkout is:
   jobs are outstanding. Flush-queue jobs now carry an atomic completion count
   and a completion callback. The patch is based on the corresponding
   aurora-silicon/mesa PRs 1397, 1398, and 1399.
+- `16-zink-fence-lazy-sync-fix.patch` follows up the PR 1397 review blocker.
+  The deferred-fence submit count is now read under the batch usage mutex, the
+  fast path no longer reads `ctx->deferred_fence` without synchronization, and
+  the fence/deferred-context pointers use atomic publication.
+- `17-zink-second-batch-tweaks.patch` contains the low-to-medium-cost items:
+  the non-MSAA multi-batch renderpass release (PR 1407/909), descriptor-buffer
+  push UBO updates only for active shader stages (PR 1403/909), skip the
+  redundant UBO read barrier when the access already matches (PR 1402), and
+  skip rebinding unchanged vertex buffers (PR 1400). The renderpass path only
+  affects drivers where `track_renderpasses` is enabled, or `ZINK_DEBUG=rp`.
 
 ### Experimental Zink buffer-subdata command update
 

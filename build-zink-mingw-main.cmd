@@ -125,6 +125,8 @@ call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
 call :apply patches\mesa-main\14-zink-lazy-fence-tc-sync.patch || exit /b 1
 call :apply patches\mesa-main\15-zink-inline-idle-flush.patch || exit /b 1
+call :apply patches\mesa-main\16-zink-fence-lazy-sync-fix.patch || exit /b 1
+call :apply patches\mesa-main\17-zink-second-batch-tweaks.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul

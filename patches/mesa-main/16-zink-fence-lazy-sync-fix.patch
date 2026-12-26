@@ -1,0 +1,115 @@
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index f8bb0a6..6992feb 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -1093,7 +1093,7 @@ zink_end_batch(struct zink_context *ctx, bool sync)
+    }
+ 
+    util_dynarray_foreach(&bs->fences, struct zink_tc_fence*, mfence)
+-      (*mfence)->deferred_ctx = NULL;
++      p_atomic_set(&(*mfence)->deferred_ctx, NULL);
+ 
+    ctx->queued_batches++;
+    ctx->hud.frame_submits_current++;
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index d20873e..18d0dc6 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -4867,8 +4867,8 @@ zink_flush(struct pipe_context *pctx,
+          *pfence = (struct pipe_fence_handle *)mfence;
+       }
+ 
+-      assert(!mfence->fence);
+-      mfence->fence = &bs->fence;
++      assert(!p_atomic_read(&mfence->fence));
++      p_atomic_set(&mfence->fence, &bs->fence);
+       mfence->sem = export_sem;
+       if (bs) {
+          /* store the count from before this batch's submit so that
+@@ -4886,7 +4886,7 @@ zink_flush(struct pipe_context *pctx,
+ 
+       if (deferred_fence) {
+          assert(bs);
+-         mfence->deferred_ctx = pctx;
++         p_atomic_set(&mfence->deferred_ctx, pctx);
+          assert(!ctx->deferred_fence || ctx->deferred_fence == &bs->fence);
+          ctx->deferred_fence = &bs->fence;
+       }
+diff --git a/src/gallium/drivers/zink/zink_fence.c b/src/gallium/drivers/zink/zink_fence.c
+index 6cc2971..42fd5aa 100644
+--- a/src/gallium/drivers/zink/zink_fence.c
++++ b/src/gallium/drivers/zink/zink_fence.c
+@@ -42,13 +42,13 @@
+ static void
+ destroy_fence(struct zink_screen *screen, struct zink_tc_fence *mfence)
+ {
+-   if (mfence->fence) {
+-      struct zink_batch_state *bs = zink_batch_state(mfence->fence);
++   if (p_atomic_read(&mfence->fence)) {
++      struct zink_batch_state *bs = zink_batch_state(p_atomic_read(&mfence->fence));
+       mtx_lock(&bs->usage.mtx);
+-      util_dynarray_delete_unordered(&mfence->fence->mfences, struct zink_tc_fence *, mfence);
++      util_dynarray_delete_unordered(&bs->fence.mfences, struct zink_tc_fence *, mfence);
+       mtx_unlock(&bs->usage.mtx);
+    }
+-   mfence->fence = NULL;
++   p_atomic_set(&mfence->fence, NULL);
+    tc_unflushed_batch_token_reference(&mfence->tc_token, NULL);
+    if (mfence->sem)
+       VKSCR(DestroySemaphore)(screen->dev, mfence->sem, NULL);
+@@ -153,6 +153,21 @@ fence_wait_submit(struct zink_batch_state *bs, uint64_t timeout_ns, int64_t abs_
+    return true;
+ }
+ 
++static bool
++fence_deferred_unsubmitted(struct zink_tc_fence *mfence)
++{
++   if (!p_atomic_read(&mfence->deferred_ctx))
++      return false;
++   struct zink_fence *fence = p_atomic_read(&mfence->fence);
++   if (!fence)
++      return false;
++   struct zink_batch_state *bs = zink_batch_state(fence);
++   mtx_lock(&bs->usage.mtx);
++   bool unsubmitted = bs->usage.submit_count == mfence->submit_count;
++   mtx_unlock(&bs->usage.mtx);
++   return unsubmitted;
++}
++
+ static bool
+ zink_fence_finish(struct zink_screen *screen, struct pipe_context *pctx, struct zink_tc_fence *mfence,
+                   uint64_t timeout_ns)
+@@ -177,14 +192,16 @@ zink_fence_finish(struct zink_screen *screen, struct pipe_context *pctx, struct
+    /* Syncing TC drains its whole queue.  Only do that while the fence may
+     * still need to be advanced, or when a deferred fence's batch has not
+     * been submitted yet. */
+-   const bool deferred_unsubmitted = mfence->deferred_ctx && mfence->fence &&
+-      zink_batch_state(mfence->fence)->usage.submit_count == mfence->submit_count;
+-   if (fence_unready || deferred_unsubmitted)
++   const bool deferred_unsubmitted = fence_deferred_unsubmitted(mfence);
++   bool did_sync = false;
++   if (fence_unready || deferred_unsubmitted) {
+       pctx = threaded_context_unwrap_sync(pctx);
++      did_sync = true;
++   }
+    pctx = pipe_get_driver_context(pctx);
+    struct zink_context *ctx = zink_context(pctx);
+ 
+-   if (pctx && mfence->deferred_ctx == pctx) {
++   if (did_sync && pctx && p_atomic_read(&mfence->deferred_ctx) == pctx) {
+       if (mfence->fence == ctx->deferred_fence &&
+           zink_batch_state(mfence->fence)->usage.submit_count == mfence->submit_count) {
+          if (poll_no_flush)
+@@ -311,10 +328,10 @@ zink_fence_server_sync(struct pipe_context *pctx, struct pipe_fence_handle *pfen
+    struct zink_context *ctx = zink_context(pctx);
+    struct zink_tc_fence *mfence = (struct zink_tc_fence *)pfence;
+ 
+-   if (mfence->deferred_ctx == pctx || !mfence->sem)
++   if (p_atomic_read(&mfence->deferred_ctx) == pctx || !mfence->sem)
+       return;
+ 
+-   mfence->deferred_ctx = pctx;
++   p_atomic_set(&mfence->deferred_ctx, pctx);
+    /* this will be applied on the next submit */
+    VkPipelineStageFlags flag = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    util_dynarray_append(&ctx->bs->wait_semaphores, mfence->sem);

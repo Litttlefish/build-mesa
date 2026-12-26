@@ -1,0 +1,203 @@
+diff --git a/src/gallium/auxiliary/util/u_threaded_context.c b/src/gallium/auxiliary/util/u_threaded_context.c
+index 84df80f..18c98d9 100644
+--- a/src/gallium/auxiliary/util/u_threaded_context.c
++++ b/src/gallium/auxiliary/util/u_threaded_context.c
+@@ -248,6 +248,21 @@ tc_signal_renderpass_info_ready(struct threaded_context *tc)
+       util_queue_fence_signal(&tc_batch_rp_info(tc->renderpass_info_recording)->ready);
+ }
+ 
++static bool
++tc_fb_has_msaa(const struct threaded_context *tc)
++{
++   if (tc->fb_resolve)
++      return true;
++   for (unsigned i = 0; i < tc->nr_cbufs; i++) {
++      if (tc->fb_resources[i] && tc->fb_resources[i]->nr_samples > 1)
++         return true;
++   }
++   if (tc->fb_resources[PIPE_MAX_COLOR_BUFS] &&
++       tc->fb_resources[PIPE_MAX_COLOR_BUFS]->nr_samples > 1)
++      return true;
++   return false;
++}
++
+ /* increment the current renderpass info struct for recording
+  * 'full_copy' is used for preserving data across non-blocking tc batch flushes
+  */
+@@ -284,19 +299,48 @@ tc_batch_increment_renderpass_info(struct threaded_context *tc, unsigned batch_i
+     */
+    util_queue_fence_reset(&tc_info[batch->renderpass_info_idx].ready);
+ 
++   bool chain = full_copy;
+    if (full_copy) {
+       /* this should only be called when changing batches */
+       assert(batch->renderpass_info_idx == 0);
++      tc->renderpass_batches++;
+       /* copy the previous data in its entirety: this is still the same renderpass */
+       if (tc->renderpass_info_recording) {
++         /* Avoid stalling the driver thread across the entire batch ring when a
++          * renderpass overflows multiple TC batches. For non-MSAA passes without
++          * a depth/stencil attachment (once drawing has started, so load/clear
++          * ops are already known), neither inline MSAA resolve nor zsbuf
++          * invalidation can apply. For non-MSAA passes with a depth/stencil
++          * attachment, allow one batch of lookahead for zsbuf invalidation
++          * before releasing the driver thread with conservative state.
++          */
++         if (!tc->renderpass_info_recording->ended &&
++             tc->renderpass_info_recording->has_draw &&
++             !tc_fb_has_msaa(tc) &&
++             (!tc->fb_resources[PIPE_MAX_COLOR_BUFS] || tc->renderpass_batches >= 2)) {
++            tc_sanitize_renderpass_info(tc);
++            if (tc->fb_resources[PIPE_MAX_COLOR_BUFS]) {
++               tc->renderpass_info_recording->zsbuf_clear_partial = true;
++               tc->renderpass_info_recording->zsbuf_read_dsa = true;
++            }
++            chain = false;
++         }
++
+          tc_info[batch->renderpass_info_idx].info.data = tc->renderpass_info_recording->data;
+-         memcpy(tc_info[batch->renderpass_info_idx].info.resolve, tc->renderpass_info_recording->resolve, sizeof(tc->renderpass_info_recording->resolve));
+-         memcpy(&tc_info[batch->renderpass_info_idx].info.resolve_geometry, &tc->renderpass_info_recording->resolve_geometry, sizeof(tc->renderpass_info_recording->resolve_geometry));
+-         memset(tc->renderpass_info_recording->resolve, 0, sizeof(tc->renderpass_info_recording->resolve));
+-         tc_batch_rp_info(tc->renderpass_info_recording)->next = &tc_info[batch->renderpass_info_idx];
+-         tc_info[batch->renderpass_info_idx].prev = tc_batch_rp_info(tc->renderpass_info_recording);
+-         /* guard against deadlock scenario */
+-         assert(&tc_batch_rp_info(tc->renderpass_info_recording)->next->info != tc->renderpass_info_recording);
++         if (chain) {
++            memcpy(tc_info[batch->renderpass_info_idx].info.resolve, tc->renderpass_info_recording->resolve, sizeof(tc->renderpass_info_recording->resolve));
++            memcpy(&tc_info[batch->renderpass_info_idx].info.resolve_geometry, &tc->renderpass_info_recording->resolve_geometry, sizeof(tc->renderpass_info_recording->resolve_geometry));
++            memset(tc->renderpass_info_recording->resolve, 0, sizeof(tc->renderpass_info_recording->resolve));
++            tc_batch_rp_info(tc->renderpass_info_recording)->next = &tc_info[batch->renderpass_info_idx];
++            tc_info[batch->renderpass_info_idx].prev = tc_batch_rp_info(tc->renderpass_info_recording);
++            /* guard against deadlock scenario */
++            assert(&tc_batch_rp_info(tc->renderpass_info_recording)->next->info != tc->renderpass_info_recording);
++         } else {
++            for (unsigned i = 0; i < ARRAY_SIZE(tc_info[batch->renderpass_info_idx].info.resolve); i++)
++               pipe_resource_reference(&tc_info[batch->renderpass_info_idx].info.resolve[i], NULL);
++            tc_batch_rp_info(tc->renderpass_info_recording)->next = NULL;
++            tc_info[batch->renderpass_info_idx].prev = NULL;
++         }
+       } else {
+          tc_info[batch->renderpass_info_idx].info.data = 0;
+          for (unsigned i = 0; i < ARRAY_SIZE(tc_info[batch->renderpass_info_idx].info.resolve); i++)
+@@ -304,6 +348,7 @@ tc_batch_increment_renderpass_info(struct threaded_context *tc, unsigned batch_i
+          tc_info[batch->renderpass_info_idx].prev = NULL;
+       }
+    } else {
++      tc->renderpass_batches = 0;
+       /* selectively copy: only the CSO metadata is copied, and a new framebuffer state will be added later */
+       tc_info[batch->renderpass_info_idx].info.data = 0;
+       for (unsigned i = 0; i < ARRAY_SIZE(tc_info[batch->renderpass_info_idx].info.resolve); i++)
+@@ -315,7 +360,7 @@ tc_batch_increment_renderpass_info(struct threaded_context *tc, unsigned batch_i
+       }
+    }
+ 
+-   assert(!full_copy || !tc->renderpass_info_recording || tc_batch_rp_info(tc->renderpass_info_recording)->next);
++   assert(!chain || !tc->renderpass_info_recording || tc_batch_rp_info(tc->renderpass_info_recording)->next);
+    /* signal existing info since it will not be used anymore */
+    tc_signal_renderpass_info_ready(tc);
+    /* guard against deadlock scenario */
+@@ -832,6 +877,7 @@ _tc_sync(struct threaded_context *tc, UNUSED const char *info, UNUSED const char
+       tc_batch_rp_info(tc->renderpass_info_recording)->end_call = NULL;
+       tc->seen_fb_state = false;
+       tc->query_ended = false;
++      tc->renderpass_batches = 0;
+    }
+ }
+ 
+@@ -4188,6 +4234,7 @@ out_of_memory:
+       tc_flush_queries(tc);
+       tc->seen_fb_state = false;
+       tc->query_ended = false;
++      tc->renderpass_batches = 0;
+    }
+    tc_set_driver_thread(tc);
+    pipe->flush(pipe, fence, flags);
+diff --git a/src/gallium/auxiliary/util/u_threaded_context.h b/src/gallium/auxiliary/util/u_threaded_context.h
+index fcc51a1..7fafb55 100644
+--- a/src/gallium/auxiliary/util/u_threaded_context.h
++++ b/src/gallium/auxiliary/util/u_threaded_context.h
+@@ -756,6 +756,8 @@ struct threaded_context {
+    struct pipe_resource *fb_resolve;
+    /* accessed by main thread; preserves info across batches */
+    struct tc_renderpass_info *renderpass_info_recording;
++   /* number of batch overflows in the current renderpass (main thread only) */
++   unsigned renderpass_batches;
+    /* internal-only: if dsa/fs are bound between render passes */
+    void *pending_renderpass_dsa, *pending_renderpass_fs;
+ 
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index 18d0dc6..53f8f5d 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -1568,6 +1568,8 @@ zink_set_vertex_buffers_internal(struct pipe_context *pctx,
+ 
+    assert(!num_buffers || buffers);
+ 
++   /* unowned slots may hold stale pointers, so they always count as changed */
++   bool changed = ctx->vertex_buffers_unowned || num_buffers != ctx->vertex_buffers_count;
+    if (ctx->vertex_buffers_unowned) {
+       for (unsigned i = num_buffers; i < ctx->vertex_buffers_count; i++)
+          ctx->vertex_buffers[i].buffer.resource = NULL;
+@@ -1576,6 +1578,7 @@ zink_set_vertex_buffers_internal(struct pipe_context *pctx,
+    for (unsigned i = 0; i < num_buffers; ++i) {
+       const struct pipe_vertex_buffer *vb = buffers + i;
+       struct pipe_vertex_buffer *ctx_vb = &ctx->vertex_buffers[i];
++      changed |= ctx_vb->buffer.resource != vb->buffer.resource || ctx_vb->buffer_offset != vb->buffer_offset;
+       update_existing_vbo(ctx, i);
+       memcpy(ctx_vb, vb, sizeof(*vb));
+ 
+@@ -1614,7 +1617,9 @@ zink_set_vertex_buffers_internal(struct pipe_context *pctx,
+    /* avoid potential overdraw conflicts */
+    ctx->can_promote_depth_op = false;
+    ctx->vertex_buffers_count = num_buffers;
+-   zink_set_atom_dirty(ctx, ZINK_ATOM_VERTEX_BUFFERS, num_buffers > 0);
++   /* the same buffers are still bound in the cmdbuf */
++   if (changed || !num_buffers)
++      zink_set_atom_dirty(ctx, ZINK_ATOM_VERTEX_BUFFERS, num_buffers > 0);
+    ctx->vertex_buffers_unowned = false;
+ }
+ 
+@@ -1863,8 +1868,10 @@ zink_set_constant_buffer_internal(struct pipe_context *pctx,
+             new_res->barrier_access[shader == MESA_SHADER_COMPUTE] |= VK_ACCESS_UNIFORM_READ_BIT;
+             update_buf_bind_count(ctx, new_res, shader == MESA_SHADER_COMPUTE, false);
+          }
+-         zink_screen(ctx->base.screen)->buffer_barrier(ctx, new_res, VK_ACCESS_UNIFORM_READ_BIT,
+-                                      new_res->gfx_barrier);
++         /* fastpath as for vertex buffers: the last access already was this read */
++         if (new_res->obj->access != VK_ACCESS_UNIFORM_READ_BIT || new_res->obj->access_stage != new_res->gfx_barrier)
++            zink_screen(ctx->base.screen)->buffer_barrier(ctx, new_res, VK_ACCESS_UNIFORM_READ_BIT,
++                                                          new_res->gfx_barrier);
+          zink_batch_resource_usage_set(ctx->bs, new_res, false, true);
+          if (!ctx->unordered_blitting)
+             zink_resource_disable_unordered(new_res, false);
+@@ -3218,6 +3225,7 @@ zink_update_fbfetch(struct zink_context *ctx)
+       if (!had_fbfetch) {
+          ret = true;
+          zink_batch_no_rp(ctx);
++         ctx->rp_tc_info_updated = true;
+       }
+    }
+    return ret;
+diff --git a/src/gallium/drivers/zink/zink_descriptors.c b/src/gallium/drivers/zink/zink_descriptors.c
+index 1d1274d..d8b4d87 100644
+--- a/src/gallium/drivers/zink/zink_descriptors.c
++++ b/src/gallium/drivers/zink/zink_descriptors.c
+@@ -1423,7 +1423,16 @@ zink_descriptors_update(struct zink_context *ctx, enum zink_pipeline_idx pidx)
+                            bs->dd.cur_db_offset[ZINK_DESCRIPTOR_TYPE_UNIFORMS];
+          if (ctx->dd.push_state_changed[pidx]) {
+             assert(bs->dd.db->base.b.width0 > bs->dd.db_offset + ctx->dd.db_size[pidx]);
+-            for (unsigned i = 0; i < (is_compute ? 1 : ZINK_GFX_SHADER_COUNT); i++) {
++            uint32_t stage_mask;
++            if (is_compute) {
++               stage_mask = 1;
++            } else if (is_mesh) {
++               stage_mask = ((pg->dd.push_usage >> MESA_SHADER_TASK) & BITFIELD_MASK(2)) |
++                            (pg->dd.push_usage & BITFIELD_BIT(MESA_SHADER_FRAGMENT));
++            } else {
++               stage_mask = pg->dd.push_usage & BITFIELD_MASK(ZINK_GFX_SHADER_COUNT);
++            }
++            u_foreach_bit(i, stage_mask) {
+                VkDescriptorGetInfoEXT info;
+                info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT;
+                info.pNext = NULL;
