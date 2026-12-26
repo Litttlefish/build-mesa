@@ -33,6 +33,8 @@ apply cleanly to a clean checkout of the above main commit:
 - `experiment-zink-subdata-cmd-update.patch`
 - `13-zink-avoid-texel-buffer-sso.patch`
 - `experiment-zink-update-barriers-batch.patch`
+- `14-zink-lazy-fence-tc-sync.patch`
+- `15-zink-inline-idle-flush.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -106,6 +108,21 @@ The compatibility audit against the above main checkout is:
   logs an error and keeps the default interval-based selection. On Windows
   the value is read with `GetEnvironmentVariableA`, so launchers that set it
   after the C runtime has cached its environment are also supported.
+
+### Zink lazy fence sync and inline idle flush
+
+- `14-zink-lazy-fence-tc-sync.patch` ports the lazy `threaded_context_unwrap_sync()`
+  behavior for `zink_fence_finish()`. A signalled fence from an older frame no
+  longer drains the complete threaded-context queue. Unready fences and
+  deferred fences whose batch has not been submitted still synchronize.
+  Together with our existing zero-timeout `ZINK_POLL_NO_FLUSH` path, the
+  unready zero-timeout poll keeps its early return.
+- `15-zink-inline-idle-flush.patch` adds both halves of the idle finish flush:
+  `u_threaded_context` submits `PIPE_FLUSH_HINT_FINISH` inline when the frontend
+  batch is idle, and Zink submits a waited-on flush inline when no flush-queue
+  jobs are outstanding. Flush-queue jobs now carry an atomic completion count
+  and a completion callback. The patch is based on the corresponding
+  aurora-silicon/mesa PRs 1397, 1398, and 1399.
 
 ### Experimental Zink buffer-subdata command update
 

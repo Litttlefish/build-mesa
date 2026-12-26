@@ -1,0 +1,161 @@
+diff --git a/src/gallium/auxiliary/util/u_threaded_context.c b/src/gallium/auxiliary/util/u_threaded_context.c
+index 0750481..84df80f 100644
+--- a/src/gallium/auxiliary/util/u_threaded_context.c
++++ b/src/gallium/auxiliary/util/u_threaded_context.c
+@@ -4121,6 +4121,11 @@ tc_flush(struct pipe_context *_pipe, struct pipe_fence_handle **fence,
+    if (!tc->options.driver_calls_flush_notify)
+       p_atomic_set(&tc->num_busy_replies, 0);
+ 
++   /* the caller waits for a finish flush: don't make it wait for an idle driver thread to wake */
++   if (tc->options.inline_idle_flush && flags & PIPE_FLUSH_HINT_FINISH &&
++       util_queue_fence_is_signalled(&tc->batch_slots[tc->last].fence))
++      async = false;
++
+    bool ended_here = false;
+    if (!deferred || !fence) {
+       tc->in_renderpass = false;
+diff --git a/src/gallium/auxiliary/util/u_threaded_context.h b/src/gallium/auxiliary/util/u_threaded_context.h
+index 1556f23..fcc51a1 100644
+--- a/src/gallium/auxiliary/util/u_threaded_context.h
++++ b/src/gallium/auxiliary/util/u_threaded_context.h
+@@ -628,6 +628,8 @@ struct threaded_context_options {
+     */
+    void (*dsa_parse)(void *state, struct tc_renderpass_info *info);
+    void (*fs_parse)(void *state, struct tc_renderpass_info *info);
++   /* if true, run PIPE_FLUSH_HINT_FINISH flushes on the calling thread when the driver thread is idle */
++   bool inline_idle_flush;
+ };
+ 
+ struct tc_vertex_buffers {
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index 46b6d1c..f8bb0a6 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -678,6 +678,7 @@ submit_queue(void *data, void *gdata, int thread_index)
+    struct zink_batch_state *bs = data;
+    struct zink_context *ctx = bs->ctx;
+    struct zink_screen *screen = zink_screen(ctx->base.screen);
++   simple_mtx_lock(&screen->submit_lock);
+    VkSubmitInfo si[ZINK_SUBMIT_MAX] = {0};
+    VkSubmitInfo *submit = si;
+    int num_si = ZINK_SUBMIT_MAX;
+@@ -972,11 +973,12 @@ end:
+    screen->last_active_batch_state = NULL;
+    simple_mtx_unlock(&screen->free_batch_states_lock);
+    simple_mtx_unlock(&screen->active_batch_states_lock);
++   simple_mtx_unlock(&screen->submit_lock);
+ }
+ 
+ /* called during flush */
+ void
+-zink_end_batch(struct zink_context *ctx)
++zink_end_batch(struct zink_context *ctx, bool sync)
+ {
+    MESA_TRACE_FUNC();
+    if (!ctx->queries_disabled)
+@@ -1095,13 +1097,13 @@ zink_end_batch(struct zink_context *ctx)
+ 
+    ctx->queued_batches++;
+    ctx->hud.frame_submits_current++;
+-   if (screen->threaded_submit) {
++   /* submit a waited-on flush here: an idle flush thread would only add its wakeup */
++   if (screen->threaded_submit && (!sync || p_atomic_read(&screen->flush_queue_jobs))) {
++      p_atomic_inc(&screen->flush_queue_jobs);
+       util_queue_add_job(&screen->flush_queue, bs, &bs->flush_completed,
+-                         submit_queue, NULL, 0);
++                         submit_queue, zink_flush_queue_job_done, 0);
+    } else {
+-      simple_mtx_lock(&screen->submit_lock);
+       submit_queue(bs, NULL, 0);
+-      simple_mtx_unlock(&screen->submit_lock);
+    }
+ 
+    ctx->last_transfer_sync = 0;
+diff --git a/src/gallium/drivers/zink/zink_batch.h b/src/gallium/drivers/zink/zink_batch.h
+index cf9951a..0db9178 100644
+--- a/src/gallium/drivers/zink/zink_batch.h
++++ b/src/gallium/drivers/zink/zink_batch.h
+@@ -62,7 +62,7 @@ void
+ zink_start_batch(struct zink_context *ctx);
+ 
+ void
+-zink_end_batch(struct zink_context *ctx);
++zink_end_batch(struct zink_context *ctx, bool sync);
+ 
+ void
+ zink_batch_reference_resource_rw(struct zink_context *ctx,
+diff --git a/src/gallium/drivers/zink/zink_context.c b/src/gallium/drivers/zink/zink_context.c
+index 677198c..d20873e 100644
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -4359,7 +4359,7 @@ flush_batch(struct zink_context *ctx, bool sync)
+ 
+    util_queue_fence_wait(&ctx->unsync_fence);
+    util_queue_fence_reset(&ctx->flush_fence);
+-   zink_end_batch(ctx);
++   zink_end_batch(ctx, sync);
+    ctx->deferred_fence = NULL;
+ 
+    if (sync)
+@@ -4845,7 +4845,8 @@ zink_flush(struct pipe_context *pctx,
+       if (deferred && !(flags & PIPE_FLUSH_FENCE_FD) && pfence)
+          deferred_fence = true;
+       else
+-         flush_batch(ctx, false);
++         flush_batch(ctx, !(flags & (PIPE_FLUSH_DEFERRED | PIPE_FLUSH_ASYNC)) ||
++                         flags & PIPE_FLUSH_HINT_FINISH);
+    }
+ 
+    if (flags & PIPE_FLUSH_END_OF_FRAME) {
+@@ -6602,6 +6603,7 @@ zink_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
+                                                      zink_context_replace_buffer_storage,
+                                                      &(struct threaded_context_options){
+                                                         .create_fence = zink_create_tc_fence_for_tc,
++                                                        .inline_idle_flush = true,
+                                                         .is_resource_busy = zink_context_is_resource_busy,
+                                                         .driver_calls_flush_notify = !screen->driver_workarounds.track_renderpasses,
+                                                         .driver_flush_interval = get_tc_flush_interval(screen),
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 763bae8..c8caba6 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -1092,8 +1092,9 @@ zink_kopper_present_queue(struct zink_screen *screen, struct zink_resource *res,
+       p_atomic_inc(&cpi->swapchain->async_presents);
+       struct pipe_resource *pres = NULL;
+       pipe_resource_reference(&pres, &res->base.b);
++      p_atomic_inc(&screen->flush_queue_jobs);
+       util_queue_add_job(&screen->flush_queue, cpi, &cdt->swapchain->present_fence,
+-                         kopper_present, NULL, 0);
++                         kopper_present, zink_flush_queue_job_done, 0);
+    } else {
+       if (screen->threaded_submit)
+          util_queue_finish(&screen->flush_queue);
+diff --git a/src/gallium/drivers/zink/zink_screen.h b/src/gallium/drivers/zink/zink_screen.h
+index ef6f84b..f410315 100644
+--- a/src/gallium/drivers/zink/zink_screen.h
++++ b/src/gallium/drivers/zink/zink_screen.h
+@@ -36,6 +36,12 @@ struct util_dl_library;
+ void
+ zink_init_screen_pipeline_libs(struct zink_screen *screen);
+ 
++static inline void
++zink_flush_queue_job_done(void *job, void *gdata, int thread_index)
++{
++   p_atomic_dec(&((struct zink_screen *)gdata)->flush_queue_jobs);
++}
++
+ 
+ /* update last_finished to account for batch_id wrapping */
+ static inline void
+diff --git a/src/gallium/drivers/zink/zink_types.h b/src/gallium/drivers/zink/zink_types.h
+index ac6c653..9f7361c 100644
+--- a/src/gallium/drivers/zink/zink_types.h
++++ b/src/gallium/drivers/zink/zink_types.h
+@@ -1530,6 +1530,7 @@ struct zink_screen {
+    VkSemaphore sem;
+    VkFence fence;
+    struct util_queue flush_queue;
++   uint32_t flush_queue_jobs; //flush_queue jobs that have not finished
+    simple_mtx_t copy_context_lock;
+    struct zink_context *copy_context;
+ 

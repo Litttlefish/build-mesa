@@ -1,0 +1,33 @@
+diff --git a/src/gallium/drivers/zink/zink_fence.c b/src/gallium/drivers/zink/zink_fence.c
+index 429175b..6cc2971 100644
+--- a/src/gallium/drivers/zink/zink_fence.c
++++ b/src/gallium/drivers/zink/zink_fence.c
+@@ -162,18 +162,26 @@ zink_fence_finish(struct zink_screen *screen, struct pipe_context *pctx, struct
+ 
+    bool poll_no_flush = !timeout_ns &&
+                         debug_get_bool_option("ZINK_POLL_NO_FLUSH", true);
++   const bool fence_unready = !util_queue_fence_is_signalled(&mfence->ready);
+ 
+    /* A zero-timeout sync query must not synchronously drain the threaded
+     * context. Queue its batch asynchronously and let a later normal flush
+     * make progress when the fence is not ready yet. */
+    if (poll_no_flush && mfence->tc_token &&
+-       !util_queue_fence_is_signalled(&mfence->ready)) {
++       fence_unready) {
+       if (pctx)
+          threaded_context_flush(pctx, mfence->tc_token, true);
+       return false;
+    }
+ 
+-   pctx = pipe_get_driver_context(threaded_context_unwrap_sync(pctx));
++   /* Syncing TC drains its whole queue.  Only do that while the fence may
++    * still need to be advanced, or when a deferred fence's batch has not
++    * been submitted yet. */
++   const bool deferred_unsubmitted = mfence->deferred_ctx && mfence->fence &&
++      zink_batch_state(mfence->fence)->usage.submit_count == mfence->submit_count;
++   if (fence_unready || deferred_unsubmitted)
++      pctx = threaded_context_unwrap_sync(pctx);
++   pctx = pipe_get_driver_context(pctx);
+    struct zink_context *ctx = zink_context(pctx);
+ 
+    if (pctx && mfence->deferred_ctx == pctx) {

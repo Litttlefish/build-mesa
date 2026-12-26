@@ -123,6 +123,8 @@ call :apply patches\mesa-main\experiment-zink-fence-poll-no-flush.patch || exit 
 call :apply patches\mesa-main\experiment-zink-subdata-cmd-update.patch || exit /b 1
 call :apply patches\mesa-main\13-zink-avoid-texel-buffer-sso.patch || exit /b 1
 call :apply patches\mesa-main\experiment-zink-update-barriers-batch.patch || exit /b 1
+call :apply patches\mesa-main\14-zink-lazy-fence-tc-sync.patch || exit /b 1
+call :apply patches\mesa-main\15-zink-inline-idle-flush.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
@@ -154,8 +156,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
     -Dmin-windows-version=8 || exit /b 1
 ) else (
   meson.exe setup ^
@@ -180,8 +182,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -ffp-contract=fast -fno-rtti -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -Wl,--as-needed -static" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
     -Dmin-windows-version=8 || exit /b 1
 )
 
@@ -214,7 +216,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin afe4417302913cefee143a390ae54b4f5198ac8c || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin 31ffcd5c6056fe6c07d7fca86ecef1ba7fc49183 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
