@@ -37,6 +37,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `15-zink-inline-idle-flush.patch`
 - `16-zink-fence-lazy-sync-fix.patch`
 - `17-zink-second-batch-tweaks.patch`
+- `18-wgl-zink-async-end-of-frame.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -135,6 +136,18 @@ The compatibility audit against the above main checkout is:
   redundant UBO read barrier when the access already matches (PR 1402), and
   skip rebinding unchanged vertex buffers (PR 1400). The renderpass path only
   affects drivers where `track_renderpasses` is enabled, or `ZINK_DEBUG=rp`.
+
+### WGL Zink async end-of-frame flush
+
+- `18-wgl-zink-async-end-of-frame.patch` adds `ST_FLUSH_ASYNC` to WGL's
+  end-of-frame flush when the active driver is Zink. This matches the DRI
+  kopper window path: the flush is queued for the threaded-context driver
+  thread, and `zink_flush_frontbuffer()` still synchronizes the threaded
+  context before queuing the present. The submit/present order is preserved,
+  while the `flush_completed` wait on the submit-queue job is removed.
+  Complete removal of the threaded-context synchronization in
+  `zink_flush_frontbuffer()` is a larger follow-up and is not part of this
+  patch.
 
 ### Experimental Zink buffer-subdata command update
 
