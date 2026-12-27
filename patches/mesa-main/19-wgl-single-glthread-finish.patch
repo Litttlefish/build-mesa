@@ -1,0 +1,122 @@
+diff --git a/src/egl/drivers/wgl/egl_wgl.c b/src/egl/drivers/wgl/egl_wgl.c
+index 1025366..f9cd0d9 100644
+--- a/src/egl/drivers/wgl/egl_wgl.c
++++ b/src/egl/drivers/wgl/egl_wgl.c
+@@ -781,7 +781,7 @@ wgl_swap_buffers(struct _egl_display *disp, struct _egl_surface *draw)
+ 
+    stw_framebuffer_lock(wgl_surf->fb);
+    HDC hdc = GetDC(wgl_surf->fb->hWnd);
+-   BOOL ret = stw_framebuffer_swap_locked(hdc, wgl_surf->fb);
++   BOOL ret = stw_framebuffer_swap_locked(hdc, wgl_surf->fb, false);
+    ReleaseDC(wgl_surf->fb->hWnd, hdc);
+ 
+    return ret;
+diff --git a/src/gallium/frontends/wgl/stw_context.c b/src/gallium/frontends/wgl/stw_context.c
+index 0b0db09..20f6490 100644
+--- a/src/gallium/frontends/wgl/stw_context.c
++++ b/src/gallium/frontends/wgl/stw_context.c
+@@ -538,7 +538,7 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+             (old_ctx->current_framebuffer && old_ctx->current_framebuffer->winsys_framebuffer)) {
+             if (old_ctx->current_framebuffer) {
+                stw_st_flush(old_ctx->st, old_ctx->current_framebuffer->drawable,
+-                            ST_FLUSH_FRONT | ST_FLUSH_WAIT);
++                            ST_FLUSH_FRONT | ST_FLUSH_WAIT, true);
+             } else {
+                struct pipe_fence_handle *fence = NULL;
+                st_context_flush(old_ctx->st,
+@@ -548,7 +548,7 @@ stw_make_current(struct stw_framebuffer *fb, struct stw_framebuffer *fbRead, str
+          } else {
+             if (old_ctx->current_framebuffer)
+                stw_st_flush(old_ctx->st, old_ctx->current_framebuffer->drawable,
+-                            ST_FLUSH_FRONT);
++                            ST_FLUSH_FRONT, true);
+             else
+                st_context_flush(old_ctx->st, ST_FLUSH_FRONT, NULL, NULL, NULL);
+          }
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.c b/src/gallium/frontends/wgl/stw_framebuffer.c
+index e6107f5..6ab3f32 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.c
++++ b/src/gallium/frontends/wgl/stw_framebuffer.c
+@@ -747,13 +747,14 @@ wait_swap_interval(struct stw_framebuffer *fb, int interval)
+ }
+ 
+ BOOL
+-stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
++stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb, bool glthread_finished)
+ {
+    struct stw_context *ctx = stw_current_context();
+    if (!(fb->pfi->pfd.dwFlags & PFD_DOUBLEBUFFER)) {
+       stw_framebuffer_unlock(fb);
+       if (ctx)
+-         stw_st_flush(ctx->st, fb->drawable, ST_FLUSH_END_OF_FRAME | ST_FLUSH_FRONT);
++         stw_st_flush(ctx->st, fb->drawable, ST_FLUSH_END_OF_FRAME | ST_FLUSH_FRONT,
++                      glthread_finished);
+       return true;
+    }
+ 
+@@ -769,7 +770,7 @@ stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb)
+ 
+       if (ctx->current_framebuffer == fb) {
+          /* flush current context */
+-         stw_st_flush(ctx->st, fb->drawable, ST_FLUSH_END_OF_FRAME);
++         stw_st_flush(ctx->st, fb->drawable, ST_FLUSH_END_OF_FRAME, glthread_finished);
+       }
+    }
+ 
+@@ -821,7 +822,7 @@ stw_wglSwapBuffers(HDC hdc)
+    if (fb == NULL)
+       return false;
+ 
+-   return stw_framebuffer_swap_locked(hdc, fb);
++   return stw_framebuffer_swap_locked(hdc, fb, true);
+ }
+ 
+ 
+diff --git a/src/gallium/frontends/wgl/stw_framebuffer.h b/src/gallium/frontends/wgl/stw_framebuffer.h
+index bb3c242..068e1b0 100644
+--- a/src/gallium/frontends/wgl/stw_framebuffer.h
++++ b/src/gallium/frontends/wgl/stw_framebuffer.h
+@@ -206,7 +206,7 @@ void
+ stw_framebuffer_update(struct stw_framebuffer *fb);
+ 
+ BOOL
+-stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb);
++stw_framebuffer_swap_locked(HDC hdc, struct stw_framebuffer *fb, bool glthread_finished);
+ 
+ 
+ static inline void
+diff --git a/src/gallium/frontends/wgl/stw_st.c b/src/gallium/frontends/wgl/stw_st.c
+index fc1cdab..201c973 100644
+--- a/src/gallium/frontends/wgl/stw_st.c
++++ b/src/gallium/frontends/wgl/stw_st.c
+@@ -405,14 +405,15 @@ notify_before_flush_cb(void* _args)
+ void
+ stw_st_flush(struct st_context *st,
+              struct pipe_frontend_drawable *drawable,
+-             unsigned flags)
++             unsigned flags, bool glthread_finished)
+ {
+    struct stw_st_framebuffer *stwfb = stw_st_framebuffer(drawable);
+    struct notify_before_flush_cb_args args;
+    struct pipe_fence_handle **pfence = NULL;
+    struct pipe_fence_handle *fence = NULL;
+ 
+-   _mesa_glthread_finish(st->ctx);
++   if (!glthread_finished)
++      _mesa_glthread_finish(st->ctx);
+ 
+    args.st = st;
+    args.stwfb = stwfb;
+diff --git a/src/gallium/frontends/wgl/stw_st.h b/src/gallium/frontends/wgl/stw_st.h
+index 82ab638..f1baa23 100644
+--- a/src/gallium/frontends/wgl/stw_st.h
++++ b/src/gallium/frontends/wgl/stw_st.h
+@@ -46,7 +46,7 @@ stw_st_destroy_framebuffer_locked(struct pipe_frontend_drawable *drawable);
+ 
+ void
+ stw_st_flush(struct st_context *st, struct pipe_frontend_drawable *drawable,
+-             unsigned flags);
++             unsigned flags, bool glthread_finished);
+ 
+ bool
+ stw_st_swap_framebuffer_locked(struct st_context *st,

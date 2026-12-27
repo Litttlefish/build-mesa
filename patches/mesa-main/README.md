@@ -38,6 +38,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `16-zink-fence-lazy-sync-fix.patch`
 - `17-zink-second-batch-tweaks.patch`
 - `18-wgl-zink-async-end-of-frame.patch`
+- `19-wgl-single-glthread-finish.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -148,6 +149,14 @@ The compatibility audit against the above main checkout is:
   Complete removal of the threaded-context synchronization in
   `zink_flush_frontbuffer()` is a larger follow-up and is not part of this
   patch.
+- `19-wgl-single-glthread-finish.patch` removes the duplicate glthread drain
+  from WGL SwapBuffers. `stw_wglSwapBuffers()` still finishes glthread before
+  taking the framebuffer lock, but now passes that fact into
+  `stw_framebuffer_swap_locked()` and `stw_st_flush()` so the latter does not
+  call `_mesa_glthread_finish()` again. Other callers such as WGL make-current
+  and the EGL-over-WGL swap path pass the flag reflecting whether they already
+  drained glthread; EGL-over-WGL keeps its existing one drain inside
+  `stw_st_flush()`.
 
 ### Experimental Zink buffer-subdata command update
 
