@@ -37,7 +37,7 @@ if /i "%ARCH%"=="x64" (
   exit /b 1
 )
 
-@REM set PATH=%ZIG_ROOT%\bin;%PATH%
+set PATH=%ZIG_ROOT%;%PATH%
 
 set FLAVOR=%ZINK_FLAVOR%
 if "%FLAVOR%"=="" set FLAVOR=sse2
