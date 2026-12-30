@@ -129,6 +129,7 @@ call :apply patches\mesa-main\16-zink-fence-lazy-sync-fix.patch || exit /b 1
 call :apply patches\mesa-main\17-zink-second-batch-tweaks.patch || exit /b 1
 call :apply patches\mesa-main\18-wgl-zink-async-end-of-frame.patch || exit /b 1
 call :apply patches\mesa-main\19-wgl-single-glthread-finish.patch || exit /b 1
+call :apply patches\mesa-main\20-zink-mailbox-present-mode.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul
@@ -220,7 +221,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin 2543f83fc71706be511672d19764307768c3fc19 || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin 2f8478ce085dfefc005033b0a0aa5eceab3844e6 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0

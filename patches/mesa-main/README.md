@@ -39,6 +39,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `17-zink-second-batch-tweaks.patch`
 - `18-wgl-zink-async-end-of-frame.patch`
 - `19-wgl-single-glthread-finish.patch`
+- `20-zink-mailbox-present-mode.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -95,15 +96,19 @@ The compatibility audit against the above main checkout is:
   Windows. Swap interval zero, and the adaptive `-1` fallback, select
   `IMMEDIATE` when the surface supports it, otherwise `FIFO`. A positive
   interval selects `FIFO`.
-- `MAILBOX`, `FIFO_RELAXED`, and `FIFO_LATEST_READY` are no longer exposed or
-  selected by this series. The former `08-zink-fifo-latest-ready*.patch` files
-  were removed.
+- `20-zink-mailbox-present-mode.patch` restores `MAILBOX` as the next fallback
+  when the interval is zero or negative and `IMMEDIATE` is unsupported. This
+  follows Kopper's non-Wayland interval-zero mapping. `FIFO_RELAXED` and
+  `FIFO_LATEST_READY` remain unselected. The former
+  `08-zink-fifo-latest-ready*.patch` files stay removed.
 
 ### Zink present mode environment override
 
 - `09-zink-present-mode-env.patch` makes Zink's kopper present-mode selection
   honor `MESA_VK_WSI_PRESENT_MODE`, with only `fifo` and `immediate` accepted.
   Any other value logs an error and keeps the interval-based selection.
+  `20-zink-mailbox-present-mode.patch` extends the accepted values with
+  `mailbox`.
 - The override chooses the kopper WSI's Vulkan present mode; it does not
   replace the WGL swap interval state. `glfwSwapInterval` and
   `wglSwapIntervalEXT` still store the interval, and the interval is still

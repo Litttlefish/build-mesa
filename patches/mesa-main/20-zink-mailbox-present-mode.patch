@@ -1,0 +1,35 @@
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index c8caba6..288cd6c 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -67,6 +67,8 @@ zink_kopper_override_present_mode(struct kopper_displaytarget *cdt)
+       mode = VK_PRESENT_MODE_FIFO_KHR;
+    else if (!strcmp(env, "immediate"))
+       mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++   else if (!strcmp(env, "mailbox"))
++      mode = VK_PRESENT_MODE_MAILBOX_KHR;
+    else {
+       mesa_loge("Invalid MESA_VK_WSI_PRESENT_MODE value!");
+       return false;
+@@ -88,13 +90,17 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+       return;
+ 
+ #if DETECT_OS_WINDOWS
+-    /* Only FIFO and IMMEDIATE are exposed by this Zink present-mode patch.
+-     * Keep the swap interval meaningful without advertising MAILBOX,
+-     * FIFO_RELAXED, or FIFO_LATEST_READY.  Adaptive vsync falls back to
+-     * IMMEDIATE when the surface supports it. */
++    /* Follow Kopper's non-Wayland interval-zero mapping: prefer IMMEDIATE,
++     * then the non-blocking MAILBOX fallback, then FIFO.  MAILBOX does not
++     * block the application when the previous image is still pending; it
++     * replaces that pending image instead.  FIFO_RELAXED and
++     * FIFO_LATEST_READY remain unselected here. */
+     if (interval <= 0 &&
+         (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR)))
+        cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++    else if (interval <= 0 &&
++             (cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_MAILBOX_KHR)))
++       cdt->present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
+     else
+        cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
+ #else
