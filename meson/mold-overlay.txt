@@ -1,0 +1,4 @@
+[binaries]
+c_ld   = '-fuse-ld=mold'
+cpp_ld = '-fuse-ld=mold'
+

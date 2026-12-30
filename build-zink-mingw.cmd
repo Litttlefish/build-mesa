@@ -52,9 +52,6 @@ dir /s /b "%TEMP%\mold-extract\mold.exe"
 
 copy /Y "%TEMP%\mold-extract\bin\mold.exe" "%MINGW_ROOT%\bin\ld.mold.exe"
 
-set CC_LD=-fuse-ld=mold
-set CXX_LD=-fuse-ld=mold
-
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
 set FLAVOR=%ZINK_FLAVOR%
@@ -152,6 +149,7 @@ if /i "%FLAVOR%"=="avx2" (
     "%BUILD%" ^
     "%SRC%" ^
     --cross-file "%CROSS_FILE%" ^
+    --cross-file meson\mold-overlay.txt ^
     --prefix="%PREFIX%" ^
     --default-library=static ^
     --buildtype=release ^
@@ -177,6 +175,7 @@ if /i "%FLAVOR%"=="avx2" (
     "%BUILD%" ^
     "%SRC%" ^
     --cross-file "%CROSS_FILE%" ^
+    --cross-file meson\mold-overlay.txt ^
     --prefix="%PREFIX%" ^
     --default-library=static ^
     --buildtype=release ^
