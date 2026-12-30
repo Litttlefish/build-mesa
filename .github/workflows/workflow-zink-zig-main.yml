@@ -35,7 +35,7 @@ jobs:
       - name: build
         shell: cmd
         run: |
-          set ZIG_ROOT=%cd%\llvm-zig
+          set ZIG_ROOT=%cd%\zig
           set ZINK_ARCH=${{ matrix.arch }}
           set ZINK_FLAVOR=${{ matrix.flavor }}
           call build-zink-zig-main.cmd
