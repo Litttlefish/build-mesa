@@ -43,6 +43,17 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
   echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
   exit /b 1
 )
+curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-x86_64-windows.zip"
+
+mkdir "%TEMP%\mold-extract" 2>nul
+tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
+
+dir /s /b "%TEMP%\mold-extract\mold.exe"
+
+copy /Y "%TEMP%\mold-extract\bin\mold.exe" "%MINGW_ROOT%\bin\ld.mold.exe"
+
+"%MINGW_ROOT%\bin\ld.mold.exe" --version
+
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
 set FLAVOR=%ZINK_FLAVOR%
