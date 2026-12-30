@@ -2,7 +2,7 @@
 # 矩阵是 arch x flavor 四种组合；只出 DLL，不打包 .lib。
 # 放到 .github/workflows/ 下即可，和现有的 build-mesa.yml 互不影响。
 
-name: zink-mingw-main
+name: zink-zig-main
 
 on:
   workflow_dispatch:
