@@ -1,0 +1,16 @@
+[binaries]
+c = ['zig', 'cc', '--target=x86_64-windows-gnu']
+cpp = ['zig', 'c++', '--target=x86_64-windows-gnu']
+ar = ['zig', 'ar']
+strip = ['zig', 'objcopy', '--strip-all']
+windres = ['zig', 'rc']
+
+[host_machine]
+system     = 'windows'
+cpu_family = 'x86_64'
+cpu        = 'x86_64'
+endian     = 'little'
+
+[properties]
+# target and host are the same architecture, so meson can run its sanity checks
+skip_sanity_check = true
