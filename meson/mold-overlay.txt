@@ -2,3 +2,6 @@
 c_ld   = 'mold'
 cpp_ld = 'mold'
 
+[built-in options]
+c_link_args = ['-fuse-ld=mold']
+cpp_link_args = ['-fuse-ld=mold']
