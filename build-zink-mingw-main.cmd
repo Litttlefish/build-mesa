@@ -43,6 +43,15 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
   echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
   exit /b 1
 )
+curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-x86_64-windows.zip"
+
+mkdir "%TEMP%\mold-extract" 2>nul
+tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
+
+dir /s /b "%TEMP%\mold-extract\mold.exe"
+
+copy /Y "%TEMP%\mold-extract\bin\mold.exe" "%MINGW_ROOT%\bin\ld.mold.exe"
+
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
 set FLAVOR=%ZINK_FLAVOR%
@@ -161,8 +170,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
     -Dmin-windows-version=8 || exit /b 1
 ) else (
   meson.exe setup ^
@@ -187,8 +196,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -ffp-contract=fast -fno-rtti -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
     -Dmin-windows-version=8 || exit /b 1
 )
 
@@ -221,7 +230,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin 2f8478ce085dfefc005033b0a0aa5eceab3844e6 || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin d751a95b063139bb2fa7cce282eeaaeccee38869 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
