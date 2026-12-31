@@ -43,7 +43,8 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
   echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
   exit /b 1
 )
-curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/actions/runs/52561618518/artifacts/18161424369"
+curl -L -o "%TEMP%\mold.zip" "https://productionresultssa12.blob.core.windows.net/actions-results/0e83793b-6b7b-8314-9694-3a7c3ecfe889/workflow-job-run-0ff433ad-afc3-5e01-8aa9-375f39a98efd/artifacts/7a3ab8bae071a4aabe880c33c024e2f06f5896d82eda996e5ea36102ae3188d4.zip?rscd=attachment%3B+filename%3D%22win-x86_64.zip%22&rsct=application%2Fzip&se=2026-12-31T03%3A58%3A03Z&sig=XA%2BeCP%2Feyx0cPdbp9FnPAGBp9gbttPxABlKaBQtZQyE%3D&ske=2026-12-31T07%3A29%3A20Z&skoid=ca7593d4-ee42-46cd-af88-8b886a2f84eb&sks=b&skt=2026-12-31T03%3A29%3A20Z&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skv=2025-11-05&sp=r&spr=https&sr=b&st=2026-12-31T03%3A47%3A58Z&sv=2025-11-05
+  out=win-x86_64.zip"
 
 mkdir "%TEMP%\mold-extract" 2>nul
 tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
