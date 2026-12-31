@@ -45,7 +45,7 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
 )
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
-call :mold || exit /b 1
+@REM call :mold || exit /b 1
 
 set FLAVOR=%ZINK_FLAVOR%
 if "%FLAVOR%"=="" set FLAVOR=sse2
