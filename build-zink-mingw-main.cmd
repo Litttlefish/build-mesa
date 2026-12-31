@@ -261,7 +261,7 @@ if exist "%LTO_DIR%" rd /s /q "%LTO_DIR%"
 mkdir "%MOLD_DIR%" || exit /b 1
 mkdir "%LTO_DIR%" || exit /b 1
 
-curl.exe -fL --retry 3 -o "%MOLD_ZIP%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/mold-4fcda6b35f62df9e86536d1d98ee2f2cf74c3662.zip" || exit /b 1
+curl.exe -fL --retry 3 -o "%MOLD_ZIP%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/mold-cdce745db631a96bd052395ef77fe90c073ab9f7.zip" || exit /b 1
 curl.exe -fL --retry 3 -o "%LTO_7Z%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/lto-libs-23.1.8.7z" || exit /b 1
 
 tar -xf "%MOLD_ZIP%" -C "%MOLD_DIR%" || exit /b 1
