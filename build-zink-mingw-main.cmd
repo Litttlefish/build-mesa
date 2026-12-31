@@ -45,6 +45,8 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
 )
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
+call :mold || exit /b 1
+
 set FLAVOR=%ZINK_FLAVOR%
 if "%FLAVOR%"=="" set FLAVOR=sse2
 set SRC=mesa-main
@@ -221,7 +223,7 @@ echo Fetching %SRC%
 if not exist "%SRC%\.git" git init "%SRC%"
 git -C "%SRC%" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git 2>nul
 git -C "%SRC%" remote set-url origin https://gitlab.freedesktop.org/mesa/mesa.git
-git -C "%SRC%" fetch --depth 1 origin d751a95b063139bb2fa7cce282eeaaeccee38869 || exit /b 1
+git -C "%SRC%" fetch --depth 1 origin 44945d704522ab12da29e6ab039c437337e2ee10 || exit /b 1
 git -C "%SRC%" checkout --detach FETCH_HEAD || exit /b 1
 git -C "%SRC%" rev-parse HEAD
 exit /b 0
@@ -244,3 +246,37 @@ if not errorlevel 1 (
 )
 echo ERROR: patch does not apply: %PATCH%
 exit /b 1
+
+rem ---------------------------------------------------------------
+rem  :mold - replace ld.lld with mold and install the LTO DLLs
+rem ---------------------------------------------------------------
+:mold
+set "MOLD_ZIP=%TEMP%\mold-4fcda6b35f62df9e86536d1d98ee2f2cf74c3662.zip"
+set "LTO_7Z=%TEMP%\lto-libs-23.1.8.7z"
+set "MOLD_DIR=%TEMP%\mold-extract"
+set "LTO_DIR=%MINGW_ROOT%\mold-lto"
+
+if exist "%MOLD_DIR%" rd /s /q "%MOLD_DIR%"
+if exist "%LTO_DIR%" rd /s /q "%LTO_DIR%"
+mkdir "%MOLD_DIR%" || exit /b 1
+mkdir "%LTO_DIR%" || exit /b 1
+
+curl.exe -fL --retry 3 -o "%MOLD_ZIP%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/mold-4fcda6b35f62df9e86536d1d98ee2f2cf74c3662.zip" || exit /b 1
+curl.exe -fL --retry 3 -o "%LTO_7Z%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/lto-libs-23.1.8.7z" || exit /b 1
+
+tar -xf "%MOLD_ZIP%" -C "%MOLD_DIR%" || exit /b 1
+tar -xf "%LTO_7Z%" -C "%LTO_DIR%" || exit /b 1
+if not exist "%MOLD_DIR%\mold.exe" exit /b 1
+
+for %%f in (libLTO.dll libLLVM-23.dll libffi-8.dll libxml2-16.dll libiconv-2.dll libcharset-1.dll libz-1.dll zlib1.dll libzstd.dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll) do (
+  if not exist "%LTO_DIR%\%%f" (
+    echo ERROR: missing %%f in LTO archive
+    exit /b 1
+  )
+)
+
+copy /Y "%MOLD_DIR%\mold.exe" "%MINGW_ROOT%\bin\ld.lld.exe" || exit /b 1
+set "MOLD_LTO_LIBRARY=%LTO_DIR%\libLTO.dll"
+
+"%MINGW_ROOT%\bin\ld.lld.exe" --version || exit /b 1
+exit /b 0
