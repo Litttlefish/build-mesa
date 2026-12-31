@@ -43,16 +43,6 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
   echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
   exit /b 1
 )
-curl -L -o "%TEMP%\mold.zip" "https://productionresultssa12.blob.core.windows.net/actions-results/0e83793b-6b7b-8314-9694-3a7c3ecfe889/workflow-job-run-0ff433ad-afc3-5e01-8aa9-375f39a98efd/artifacts/7a3ab8bae071a4aabe880c33c024e2f06f5896d82eda996e5ea36102ae3188d4.zip?rscd=attachment%3B+filename%3D%22win-x86_64.zip%22&rsct=application%2Fzip&se=2026-12-31T03%3A58%3A03Z&sig=XA%2BeCP%2Feyx0cPdbp9FnPAGBp9gbttPxABlKaBQtZQyE%3D&ske=2026-12-31T07%3A29%3A20Z&skoid=ca7593d4-ee42-46cd-af88-8b886a2f84eb&sks=b&skt=2026-12-31T03%3A29%3A20Z&sktid=398a6654-997b-47e9-b12b-9515b896b4de&skv=2025-11-05&sp=r&spr=https&sr=b&st=2026-12-31T03%3A47%3A58Z&sv=2025-11-05"
-
-mkdir "%TEMP%\mold-extract" 2>nul
-tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
-tar -xf "%TEMP%\mold-extract\mold-3.1.0-x86_64-windows.zip" -C "%TEMP%\mold-extract"
-
-dir /s /b "%TEMP%\mold-extract\bin\mold.exe"
-
-copy /Y "%TEMP%\mold-extract\bin\mold.exe" "%MINGW_ROOT%\bin\ld.mold.exe"
-
 set PATH=%MINGW_ROOT%\bin;%PATH%
 
 set FLAVOR=%ZINK_FLAVOR%
@@ -171,8 +161,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v3 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v3 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -fno-rtti -ffp-contract=fast -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
     -Dmin-windows-version=8 || exit /b 1
 ) else (
   meson.exe setup ^
@@ -197,8 +187,8 @@ if /i "%FLAVOR%"=="avx2" (
     -Dzstd=enabled ^
     -Dc_args="-march=x86-64-v2 -std=c23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -ffp-contract=fast -fms-extensions" ^
     -Dcpp_args="-march=x86-64-v2 -std=c++23 -flto -ffunction-sections -fdata-sections -fomit-frame-pointer -fno-exceptions -ffp-contract=fast -fno-rtti -fms-extensions" ^
-    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
-    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections -fuse-ld=mold" ^
+    -Dc_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
+    -Dcpp_link_args="-flto -Wl,--icf=all -Wl,--no-insert-timestamp -Wl,--gc-sections" ^
     -Dmin-windows-version=8 || exit /b 1
 )
 
