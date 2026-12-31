@@ -47,8 +47,9 @@ curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/releases/download/v
 
 mkdir "%TEMP%\mold-extract" 2>nul
 tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
+tar -xf "%TEMP%\mold-extract\mold-3.1.0-x86_64-windows.zip" -C "%TEMP%\mold-extract"
 
-dir /s /b "%TEMP%\mold-extract\mold.exe"
+dir /s /b "%TEMP%\mold-extract\bin\mold.exe"
 
 copy /Y "%TEMP%\mold-extract\bin\mold.exe" "%MINGW_ROOT%\bin\ld.mold.exe"
 
