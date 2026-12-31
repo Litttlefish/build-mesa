@@ -43,7 +43,7 @@ if not exist "%MINGW_ROOT%\bin\%ARCH_CC%.exe" (
   echo ERROR: %ARCH_CC% not found under "%MINGW_ROOT%"
   exit /b 1
 )
-curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/releases/download/v3.1.0/mold-3.1.0-x86_64-windows.zip"
+curl -L -o "%TEMP%\mold.zip" "https://github.com/rui314/mold/actions/runs/52561618518/artifacts/18161424369"
 
 mkdir "%TEMP%\mold-extract" 2>nul
 tar -xf "%TEMP%\mold.zip" -C "%TEMP%\mold-extract"
