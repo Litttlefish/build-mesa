@@ -124,6 +124,7 @@ call :apply patches\mesa-main\17-zink-second-batch-tweaks.patch || exit /b 1
 call :apply patches\mesa-main\18-wgl-zink-async-end-of-frame.patch || exit /b 1
 call :apply patches\mesa-main\19-wgl-single-glthread-finish.patch || exit /b 1
 call :apply patches\mesa-main\20-zink-mailbox-present-mode.patch || exit /b 1
+call :apply patches\mesa-main\21-util-highres-sleep.patch || exit /b 1
 @REM call :apply patches\mesa-main\experiment-zink-function-barrier-batch.patch || exit /b 1
 
 rd /s /q "%BUILD%" 1>nul 2>nul

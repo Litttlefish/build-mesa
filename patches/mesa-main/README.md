@@ -40,6 +40,7 @@ apply cleanly to a clean checkout of the above main commit:
 - `18-wgl-zink-async-end-of-frame.patch`
 - `19-wgl-single-glthread-finish.patch`
 - `20-zink-mailbox-present-mode.patch`
+- `21-util-highres-sleep.patch`
 
 The compatibility audit against the above main checkout is:
 
@@ -188,3 +189,12 @@ The compatibility audit against the above main checkout is:
 - The update-barriers batching patch was adapted to main's current
   `zink_update_barriers()` structure. Its batching scope remains
   function-internal.
+
+### Windows high-resolution sleep
+
+- `21-util-highres-sleep.patch` uses a high-resolution waitable timer in
+  Windows `os_time_sleep()` instead of `Sleep()`. A regular `Sleep()` waits for
+  the next system timer tick, rounding short waits up to roughly 15.6 ms and
+  capping frame rate in the upstream reporter's Windows VM around 63 fps. It
+  falls back to `Sleep()` when timer creation fails or high-resolution timers
+  are unsupported. This applies upstream MR 47923 ahead of merge.
