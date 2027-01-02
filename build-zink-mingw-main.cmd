@@ -262,12 +262,12 @@ if exist "%LTO_DIR%" rd /s /q "%LTO_DIR%"
 mkdir "%MOLD_DIR%" || exit /b 1
 mkdir "%LTO_DIR%" || exit /b 1
 
-curl.exe -fL --retry 3 -o "%MOLD_ZIP%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/mold-cdce745db631a96bd052395ef77fe90c073ab9f7.zip" || exit /b 1
+curl.exe -fL --retry 3 -o "%MOLD_ZIP%" "https://github.com/rui314/mold/releases/download/v3.2.0/mold-3.2.0-x86_64-windows.zip" || exit /b 1
 curl.exe -fL --retry 3 -o "%LTO_7Z%" "https://github.com/Litttlefish/build-mesa/releases/download/mold-test/lto-libs-23.1.8.7z" || exit /b 1
 
 tar -xf "%MOLD_ZIP%" -C "%MOLD_DIR%" || exit /b 1
 tar -xf "%LTO_7Z%" -C "%LTO_DIR%" || exit /b 1
-if not exist "%MOLD_DIR%\mold.exe" exit /b 1
+if not exist "%MOLD_DIR%\bin\mold.exe" exit /b 1
 
 for %%f in (libLTO.dll libLLVM-23.dll libffi-8.dll libxml2-16.dll libiconv-2.dll libcharset-1.dll libz-1.dll zlib1.dll libzstd.dll libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll) do (
   if not exist "%LTO_DIR%\%%f" (
@@ -276,7 +276,7 @@ for %%f in (libLTO.dll libLLVM-23.dll libffi-8.dll libxml2-16.dll libiconv-2.dll
   )
 )
 
-copy /Y "%MOLD_DIR%\mold.exe" "%MINGW_ROOT%\bin\ld.lld.exe" || exit /b 1
+copy /Y "%MOLD_DIR%\bin\mold.exe" "%MINGW_ROOT%\bin\ld.lld.exe" || exit /b 1
 set "MOLD_LTO_LIBRARY=%LTO_DIR%\libLTO.dll"
 
 "%MINGW_ROOT%\bin\ld.lld.exe" --version || exit /b 1
